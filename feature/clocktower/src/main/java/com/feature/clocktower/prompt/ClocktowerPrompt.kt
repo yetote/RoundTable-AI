@@ -30,9 +30,17 @@ object ClocktowerPrompt {
         }
 
         return buildString {
+            val isLunaticSelf = me.trueRole == ClocktowerRole.LUNATIC && me.effectiveRole == ClocktowerRole.LUNATIC
+            val thinksEvil = isLunaticSelf || me.isEvil
+            val alignmentLabel = when {
+                isLunaticSelf -> role.team.label
+                me.isEvil && !role.team.isEvil -> "邪恶阵营（已转变/原阵营保留）"
+                !me.isEvil && role.team.isEvil -> "善良阵营（原善良阵营保留，当前持有邪恶角色牌）"
+                else -> role.team.label
+            }
             appendLine("你正在参加一局《血染钟楼 · ${game.script.zhName}》桌游。")
             appendLine("你的座位：${me.seat} 号「${me.name}」。")
-            appendLine("你的身份：【${role.zhName}（${role.enName}）】，所属阵营：${if (me.isEvil && !role.team.isEvil) "邪恶阵营（已转变）" else role.team.label}。")
+            appendLine("你的身份：【${role.zhName}（${role.enName}）】，所属阵营：$alignmentLabel。")
             appendLine("技能效果：${role.abilitySummary}")
             val lifeStatus = when {
                 me.alive -> "存活（每天可正常投票与发起提名）"
@@ -50,7 +58,6 @@ object ClocktowerPrompt {
                 appendLine("技能使用状态：你的每局限一次技能已消耗完毕，请勿再规划发动或自称尚未用过该技能。")
             }
             appendLine()
-            val thinksEvil = role.team.isEvil || me.isEvil
             appendLine("【你的阵营胜负目标】")
             if (thinksEvil) {
                 appendLine("- 你代表【邪恶阵营】作战：当恶魔仍在场且场上存活玩家降至不超过 2 人，或符合剧本特定邪恶获胜条件时（如处决【圣徒】、无处决触发【涡流】、处决善良【镜像双子】等），邪恶阵营立即获胜。")
@@ -111,6 +118,9 @@ object ClocktowerPrompt {
             }
             if (game.goodTwinSeat == seat && game.evilTwinSeat != null) {
                 appendLine("- 【镜像双子绑定状态】你的原角色（【${role.zhName}】）与自身技能保持不变，同时你作为被【镜像双子】能力绑定的善良对立面（并非单独角色牌）；只要你与邪恶双子均存活，善良方无法通过消灭恶魔获胜，且若你被处决则邪恶阵营立即获胜。")
+            }
+            if (game.mastermindExtraDay) {
+                appendLine("- 【主谋额外日状态】恶魔此前已被处决，当前处于【主谋】触发的额外一天：今日黄昏若处决玩家，被处决者所属阵营直接落败；若今日无人被处决（或处决了邪恶玩家），善良阵营获胜。")
             }
 
             if (me.isEvil && me.effectiveRole != ClocktowerRole.GOON) {

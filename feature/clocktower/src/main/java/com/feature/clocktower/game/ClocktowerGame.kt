@@ -373,16 +373,25 @@ data class ClocktowerGame(
         val actor = findPlayer(actorSeat) ?: return this to false
         val target = findPlayer(targetSeat) ?: return this to false
         if (target.alive && target.effectiveRole == ClocktowerRole.GOON && isSoberAndHealthy(targetSeat)) {
-            val actorDrunk = copy(
+            val wasEvil = target.isEvil
+            val nowEvil = actor.isEvil
+            var actorDrunk = copy(
                 anomalizedTonightCount = anomalizedTonightCount + 1,
                 players = players.map { p ->
                     when (p.seat) {
                         actorSeat -> p.copy(drunk = true)
-                        targetSeat -> p.copy(alignmentEvilOverride = actor.isEvil)
+                        targetSeat -> p.copy(alignmentEvilOverride = nowEvil)
                         else -> p
                     }
                 },
             )
+            if (wasEvil != nowEvil) {
+                val nightTag = if (phase == ClocktowerPhase.FIRST_NIGHT) "第 1 夜" else "第 $day 夜"
+                actorDrunk = actorDrunk.appendStoryHint(
+                    targetSeat,
+                    "【$nightTag·莽夫】有玩家的能力选中了你并醉酒，你的阵营现已变为【${if (nowEvil) "邪恶阵营" else "善良阵营"}】！",
+                )
+            }
             return actorDrunk to true
         }
         return this to false
@@ -1596,9 +1605,11 @@ data class ClocktowerGame(
             ).startNewNight()
         }
 
-        // 镜像双子：若善良双子被处决（且邪恶双子存活清醒），邪恶立即获胜
+        // 镜像双子：若善良双子被处决（且邪恶双子仍作为邪恶镜像双子存活清醒），邪恶立即获胜
         if (targetWasAlive && targetSeat == goodTwinSeat && evilTwinSeat != null &&
-            findPlayer(evilTwinSeat)?.alive == true && isSoberAndHealthy(evilTwinSeat)
+            findPlayer(evilTwinSeat)?.let {
+                it.alive && it.effectiveRole == ClocktowerRole.EVIL_TWIN && it.isEvil && isSoberAndHealthy(it.seat)
+            } == true
         ) {
             return copy(
                 players = players.map { if (it.seat == targetSeat) it.copy(alive = false) else it },

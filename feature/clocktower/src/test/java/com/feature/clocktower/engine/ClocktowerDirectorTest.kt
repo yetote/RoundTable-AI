@@ -3712,4 +3712,80 @@ class ClocktowerDirectorTest {
         assertEquals("批内首批发言尚未触发催促时保持开启深度思考", true, speechThinkings[1])
         assertEquals("触发 nudge 后同批排队入场的第6组发言应自动关闭深度思考", false, speechThinkings[11])
     }
+
+    @Test
+    fun `理发师死亡互换角色后被交换双方均收到夜间变身密信且酒鬼不泄密`() = runBlocking {
+        val players = listOf(
+            ClocktowerPlayer(1, "f1", "1号", trueRole = ClocktowerRole.WASHERWOMAN),
+            ClocktowerPlayer(2, "f2", "2号", trueRole = ClocktowerRole.DRUNK, apparentRole = ClocktowerRole.EMPATH),
+            ClocktowerPlayer(3, "f3", "3号", trueRole = ClocktowerRole.BARBER, alive = false),
+            ClocktowerPlayer(4, "f4", "4号", trueRole = ClocktowerRole.POISONER),
+            ClocktowerPlayer(5, "f5", "5号", trueRole = ClocktowerRole.IMP),
+        )
+        val agents = players.associate { p ->
+            p.seat to ClocktowerSeatAgent(
+                p.friendId, "mock", false,
+                object : IAI {
+                    override var brandName = "AI"
+                    override var company = "AI"
+                    override var modelSet = mutableSetOf<String>()
+                    override val supportsJsonMode = true
+                    override suspend fun requestModel() = Unit
+                    @Suppress("DEPRECATION")
+                    override suspend fun chat(message: String, model: String) = ""
+                    override suspend fun chat(
+                        messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                        enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+                    ): String {
+                        val sys = systemPrompt.orEmpty()
+                        return when {
+                            sys.contains("first") -> """{"first":2,"second":4,"reason":"换2和4"}"""
+                            else -> """{"target":1,"reason":"杀1"}"""
+                        }
+                    }
+                    override fun chatStream(
+                        messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                        enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+                    ): Flow<ChatDelta> = flow { emit(ChatDelta(content = "发言。")) }
+                },
+            )
+        }
+        val game = ClocktowerGame(
+            day = 2,
+            phase = ClocktowerPhase.OTHER_NIGHT,
+            players = players,
+            script = ClocktowerScript.SECTS_AND_VIOLETS,
+            barberPending = true,
+            nightProgressStep = 4,
+        )
+        val initial = ClocktowerTable(game = game)
+        var afterNight: ClocktowerTable? = null
+        val director = ClocktowerDirector(
+            agents = agents,
+            random = Random(1),
+            pacing = TablePacing(TableTurnLimit.FAST),
+            streamIntervalMs = 0L,
+            duskPauseMs = 0L,
+        )
+        val job = launch {
+            director.play(initial) { updated ->
+                if (afterNight == null && updated.game.phase != ClocktowerPhase.OTHER_NIGHT) {
+                    afterNight = updated
+                    throw CancellationException("stop after night")
+                }
+            }
+        }
+        try {
+            job.join()
+        } catch (_: CancellationException) {
+        }
+
+        val finalTable = afterNight!!
+        val hints2 = finalTable.game.storyHints[2].orEmpty()
+        val hints4 = finalTable.game.storyHints[4].orEmpty()
+        assertTrue("2号（原酒鬼，换到投毒者牌）应收到互换通知且保留善良阵营", hints2.any { it.contains("理发师") && it.contains("投毒者") && it.contains("善良阵营") })
+        assertTrue("4号（原投毒者，换到酒鬼牌）应收到互换通知且仅看到共情者外观与邪恶阵营", hints4.any { it.contains("理发师") && it.contains("共情者") && it.contains("邪恶阵营") && !it.contains("酒鬼") })
+        assertTrue("2号应收到私密 transcript 通知", finalTable.transcript.any { it.seat == 2 && it.kind == ClocktowerMsgKind.NIGHT_SECRET && it.text.contains("理发师") })
+        assertTrue("4号应收到私密 transcript 通知", finalTable.transcript.any { it.seat == 4 && it.kind == ClocktowerMsgKind.NIGHT_SECRET && it.text.contains("理发师") })
+    }
 }

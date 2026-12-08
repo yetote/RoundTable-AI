@@ -1051,6 +1051,15 @@ class ClocktowerDirector(
             val pair = askPairTarget(table, demon.seat, allSeats)
             table = table.copy(game = table.game.applyBarberSwap(pair.first, pair.second))
                 .appendSecret(demon.seat, "【第 $day 夜·理发师】你交换了 ${pair.first}号与 ${pair.second}号的角色。", pair.reasoning, pair.usage)
+            if (pair.first != pair.second) {
+                for (swappedSeat in listOf(pair.first, pair.second).distinct()) {
+                    val updated = table.game.player(swappedSeat)
+                    val alignLabel = if (updated.isEvil) "邪恶阵营" else "善良阵营"
+                    val notice = "【角色互换通知】昨夜【理发师】死亡后，你的角色已变更为【${updated.apparentRole.zhName}】，你原本的【${alignLabel}】保持不变。"
+                    table = table.copy(game = table.game.appendStoryHint(swappedSeat, notice))
+                        .appendSecret(swappedSeat, notice)
+                }
+            }
             onTranscript(table)
         }
 
@@ -1372,8 +1381,12 @@ class ClocktowerDirector(
                 table = table.copy(game = g)
                 if (swapped) {
                     val newDemon = g.player(seat)
-                    table = table.appendSecret(seat, "【紧急变身】你命中了恶魔！现在你已是邪恶阵营【${newDemon.effectiveRole.zhName}】！")
-                        .appendSecret(t, "【紧急变身】舞蛇人偷走了你的恶魔位置！你现已变为善良【舞蛇人】且当夜中毒。")
+                    val newEvilMsg = "【紧急变身】你命中了恶魔！现在你已是邪恶阵营【${newDemon.effectiveRole.zhName}】！"
+                    val newGoodMsg = "【紧急变身】舞蛇人偷走了你的恶魔位置！你现已变为善良阵营【舞蛇人】且当夜中毒。"
+                    table = table.copy(
+                        game = table.game.appendStoryHint(seat, newEvilMsg).appendStoryHint(t, newGoodMsg),
+                    ).appendSecret(seat, newEvilMsg)
+                        .appendSecret(t, newGoodMsg)
                 } else {
                     table = table.appendSecret(seat, "【第 $day 夜·舞蛇人】你选择了 $t 号，无事发生。", chosen.reasoning, chosen.usage)
                 }
@@ -1450,8 +1463,12 @@ class ClocktowerDirector(
                 val (changedGame, applied) = table.game.markWokeTonight(seat).applyPitHagChange(seat, t, newRole)
                 table = table.copy(game = changedGame)
                 if (applied) {
-                    table = table.appendSecret(seat, "【第 $day 夜·麻脸巫婆】你将 $t 号变为了【${newRole.zhName}】。", res.reasoning, res.usage)
-                        .appendSecret(t, "【角色变动通知】你今晚被【麻脸巫婆】变为了【${newRole.zhName}】！")
+                    val targetPlayer = table.game.player(t)
+                    val alignLabel = if (targetPlayer.isEvil) "邪恶阵营" else "善良阵营"
+                    val changeNotice = "【角色变动通知】你今晚被【麻脸巫婆】变为了【${targetPlayer.apparentRole.zhName}】，你原本的【${alignLabel}】保持不变。"
+                    table = table.copy(game = table.game.appendStoryHint(t, changeNotice))
+                        .appendSecret(seat, "【第 $day 夜·麻脸巫婆】你将 $t 号变为了【${newRole.zhName}】。", res.reasoning, res.usage)
+                        .appendSecret(t, changeNotice)
                     if (newRole.team == ClocktowerTeam.DEMON) {
                         val aliveCands = table.game.alivePlayers.map { it.seat }
                         val arbitratedKill = if (table.game.humanStoryteller && storytellerAi != null && aliveCands.isNotEmpty()) {

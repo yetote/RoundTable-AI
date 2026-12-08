@@ -1158,4 +1158,57 @@ class ClocktowerGrimoireTest {
         assertTrue("非双子玩家同样能看到剧本全角色规则表", seat1Prompt.contains("镜像双子(Evil Twin)：${ClocktowerRole.EVIL_TWIN.abilitySummary}"))
         assertFalse("非双子玩家不得泄漏镜像双子绑定身份提示", seat1Prompt.contains("【镜像双子绑定状态】"))
     }
+
+    @Test
+    fun `角色变动后保留原阵营时提示词阵营与主谋额外日及莽夫夜讯准确`() {
+        val goodMinionRole = ClocktowerPlayer(
+            1, "f1", "1号",
+            trueRole = ClocktowerRole.POISONER,
+            effectiveRole = ClocktowerRole.POISONER,
+            apparentRole = ClocktowerRole.POISONER,
+            alignmentEvilOverride = false,
+        )
+        val evilGoodRole = ClocktowerPlayer(
+            2, "f2", "2号",
+            trueRole = ClocktowerRole.CHEF,
+            effectiveRole = ClocktowerRole.CHEF,
+            apparentRole = ClocktowerRole.CHEF,
+            alignmentEvilOverride = true,
+        )
+        val goon = ClocktowerPlayer(3, "f3", "3号", trueRole = ClocktowerRole.GOON)
+        val goodTwin = ClocktowerPlayer(4, "f4", "4号", trueRole = ClocktowerRole.SAGE)
+        // 原邪恶双子已被麻脸巫婆变为投毒者，不再构成双子结算
+        val exTwin = ClocktowerPlayer(5, "f5", "5号", trueRole = ClocktowerRole.POISONER, alignmentEvilOverride = true)
+        val game = ClocktowerGame(
+            day = 2,
+            phase = ClocktowerPhase.DAY_PUBLIC,
+            players = listOf(goodMinionRole, evilGoodRole, goon, goodTwin, exTwin),
+            script = ClocktowerScript.SECTS_AND_VIOLETS,
+            evilTwinSeat = 5,
+            goodTwinSeat = 4,
+            mastermindExtraDay = true,
+        )
+
+        val p1 = ClocktowerPrompt.buildSystemPrompt(game, seat = 1)
+        assertTrue("保留善良阵营的爪牙牌必须提示代表善良阵营", p1.contains("善良阵营（原善良阵营保留，当前持有邪恶角色牌）") && p1.contains("你代表【善良阵营】作战"))
+        assertFalse("不应错写代表邪恶阵营作战", p1.contains("你代表【邪恶阵营】作战"))
+
+        val p2 = ClocktowerPrompt.buildSystemPrompt(game, seat = 2)
+        assertTrue("保留邪恶阵营的镇民牌必须提示代表邪恶阵营", p2.contains("邪恶阵营（已转变/原阵营保留）") && p2.contains("你代表【邪恶阵营】作战"))
+        assertTrue("主谋额外日应写明结算规则", p2.contains("【主谋额外日状态】") && p2.contains("善良阵营获胜"))
+
+        // 莽夫依次被邪恶与善良能力者选中，两次阵营反转均应写入 storyHints
+        val goonToEvil = game.copy(phase = ClocktowerPhase.OTHER_NIGHT).applyPoison(targetSeat = 3, actorSeat = 5)
+        assertTrue(goonToEvil.player(3).isEvil)
+        assertTrue(goonToEvil.storyHints[3]?.last()?.contains("邪恶阵营") == true)
+
+        val goonBackGood = goonToEvil.applyMonkProtect(monkSeat = 1, targetSeat = 3)
+        assertFalse(goonBackGood.player(3).isEvil)
+        assertTrue(goonBackGood.storyHints[3]?.last()?.contains("善良阵营") == true)
+
+        // 邪恶双子已变脸不再是 EVIL_TWIN 时，处决善良双子不应判邪恶直接胜
+        val duskGame = game.copy(phase = ClocktowerPhase.DUSK_EXECUTION, mastermindExtraDay = false, onTheBlockSeat = 4)
+            .settleDuskAndAdvanceNight(Random(1))
+        assertFalse("邪恶双子已不在位，处决原善良双子不应触发双子即胜", duskGame.winner == ClocktowerWinner.EVIL)
+    }
 }
