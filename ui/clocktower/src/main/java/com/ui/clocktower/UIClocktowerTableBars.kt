@@ -80,7 +80,7 @@ internal fun ClocktowerTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (night) Color(0x66120E0C) else Color(0x88FAF6EE))
+            .background(if (night) Color(0xB8120E0C) else Color(0xD4FAF6EE))
             .uiHairlineBottom(if (night) UITableTokens.NightStroke else UITableTokens.DayStroke)
             .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,

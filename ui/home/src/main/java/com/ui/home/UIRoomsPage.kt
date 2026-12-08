@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -245,16 +246,27 @@ private fun RoomListCard(
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 if (room.pinned) {
-                    Text(
-                        text = "置顶",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = UIAtelierBrass,
+                    Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .background(UIAtelierBrassBg)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PushPin,
+                            contentDescription = null,
+                            tint = UIAtelierBrass,
+                            modifier = Modifier.size(10.dp)
+                        )
+                        Text(
+                            text = "置顶",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = UIAtelierBrass,
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(3.dp))

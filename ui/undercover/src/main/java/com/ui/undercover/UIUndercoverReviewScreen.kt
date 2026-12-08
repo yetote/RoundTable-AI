@@ -1,6 +1,7 @@
 package com.ui.undercover
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -230,10 +231,11 @@ private fun WordRevealPill(title: String, word: String, modifier: Modifier = Mod
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.16f))
+            .background(Color.Black.copy(alpha = 0.22f))
+            .border(0.75.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(12.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        Text(text = title, fontSize = 11.sp, color = Color.White.copy(alpha = 0.8f))
+        Text(text = title, fontSize = 11.sp, color = Color.White.copy(alpha = 0.85f))
         Text(text = word, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
     }
 }

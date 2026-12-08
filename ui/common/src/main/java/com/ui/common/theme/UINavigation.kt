@@ -1,6 +1,7 @@
 package com.ui.common.theme
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,10 +31,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -57,9 +62,10 @@ data class UIUnderlineTabItem(
 )
 
 /**
- * 底部悬浮玻璃导航栏 + 中央朱砂微光 `+` 主按钮。
+ * 底部悬浮统一玻璃胶囊导航栏 + 中央微光 `+` 主按钮。
  *
- * 4 个一级页面图标分居两侧，正中放唯一主新建入口，彻底告别页面内重复的 `+ 新建` 按钮。
+ * 将 4 个一级页面收拢在一条完整通透的胶囊坞里，彻底避免列表中文字从图标缝隙中碎裂穿出；
+ * 中央悬浮圆钮以轻微抬升锚定视觉重心。
  */
 @Composable
 fun UIFloatingBottomBar(
@@ -73,6 +79,8 @@ fun UIFloatingBottomBar(
     val leftItems = items.take(2)
     val rightItems = items.drop(2).take(2)
     val bottomFade = UIGradientBottom
+    val dockShape = RoundedCornerShape(26.dp)
+    val highlightColor = UIGlassHighlight
 
     Box(
         modifier = modifier
@@ -81,40 +89,78 @@ fun UIFloatingBottomBar(
                 Brush.verticalGradient(
                     colors = listOf(
                         Color.Transparent,
-                        bottomFade.copy(alpha = 0.72f),
-                        bottomFade.copy(alpha = 0.96f)
+                        bottomFade.copy(alpha = 0.56f),
+                        bottomFade.copy(alpha = 0.92f)
                     )
                 )
             )
             .pageInsetsBottom()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Row(
+        Box(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+            contentAlignment = Alignment.Center
         ) {
-            leftItems.forEach { item ->
-                BottomNavOrb(
-                    item = item,
-                    selected = item.key == selectedKey,
-                    onClick = { onSelect(item.key) }
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(
+                        elevation = 14.dp,
+                        shape = dockShape,
+                        clip = false,
+                        ambientColor = UIShadowSoft,
+                        spotColor = UIShadowSoft
+                    )
+                    .clip(dockShape)
+                    .background(UIGlassBar)
+                    .border(0.85.dp, UIGlassStroke, dockShape)
+                    .drawWithContent {
+                        drawContent()
+                        val inset = 22.dp.toPx()
+                        val y = 0.85.dp.toPx()
+                        if (size.width > inset * 2f) {
+                            drawLine(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color.Transparent, highlightColor, Color.Transparent),
+                                    startX = inset,
+                                    endX = size.width - inset
+                                ),
+                                start = Offset(inset, y),
+                                end = Offset(size.width - inset, y),
+                                strokeWidth = 0.9.dp.toPx()
+                            )
+                        }
+                    }
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                leftItems.forEach { item ->
+                    BottomNavOrb(
+                        item = item,
+                        selected = item.key == selectedKey,
+                        onClick = { onSelect(item.key) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(Modifier.width(66.dp))
+
+                rightItems.forEach { item ->
+                    BottomNavOrb(
+                        item = item,
+                        selected = item.key == selectedKey,
+                        onClick = { onSelect(item.key) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
             CenterActionOrb(
                 contentDescription = centerContentDescription,
-                onClick = onCenterAction
+                onClick = onCenterAction,
+                modifier = Modifier.offset(y = (-6).dp)
             )
-
-            rightItems.forEach { item ->
-                BottomNavOrb(
-                    item = item,
-                    selected = item.key == selectedKey,
-                    onClick = { onSelect(item.key) }
-                )
-            }
         }
     }
 }
@@ -124,41 +170,47 @@ private fun BottomNavOrb(
     item: UIBottomNavItem,
     selected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(20.dp)
     val bgColor by animateColorAsState(
         targetValue = if (selected) {
-            UIFriendBarTagBgBlue.copy(alpha = if (UIIsDarkTheme) 0.92f else 0.96f)
+            if (UIIsStarryTheme) {
+                Color(0x3838BDF8)
+            } else {
+                UIFriendBarTagBgBlue.copy(alpha = if (UIIsDarkTheme) 0.90f else 0.94f)
+            }
         } else {
-            UIGlassSurfaceStrong.copy(alpha = if (UIIsDarkTheme) 0.78f else 0.88f)
+            Color.Transparent
         },
         animationSpec = tween(180),
         label = "navOrbBg"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (selected) UIFriendBarTagTextBlue.copy(alpha = 0.45f) else UIGlassStroke,
+        targetValue = if (selected) {
+            if (UIIsStarryTheme) Color(0x557DD3FC) else UIFriendBarTagTextBlue.copy(alpha = 0.28f)
+        } else {
+            Color.Transparent
+        },
         animationSpec = tween(180),
         label = "navOrbBorder"
     )
     val contentColor by animateColorAsState(
-        targetValue = if (selected) UIFriendBarTagTextBlue else UIFriendBarItemMetaColor,
+        targetValue = if (selected) {
+            if (UIIsStarryTheme) Color(0xFF7DD3FC) else UIFriendBarTagTextBlue
+        } else {
+            UIFriendBarItemMetaColor
+        },
         animationSpec = tween(180),
         label = "navOrbContent"
     )
 
     Column(
-        modifier = Modifier
-            .width(56.dp)
-            .shadow(
-                elevation = if (selected) 8.dp else 3.dp,
-                shape = shape,
-                clip = false,
-                ambientColor = if (selected) UIBlobBlue else UIShadowSoft,
-                spotColor = if (selected) UIBlobBlue else UIShadowSoft
-            )
+        modifier = modifier
+            .padding(horizontal = 2.dp)
             .clip(shape)
             .background(bgColor, shape)
-            .border(1.dp, borderColor, shape)
+            .border(0.75.dp, borderColor, shape)
             .clickable(onClick = onClick)
             .padding(vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -186,9 +238,10 @@ private fun BottomNavOrb(
 private fun CenterActionOrb(
     contentDescription: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(54.dp)
             .shadow(
                 elevation = 14.dp,
@@ -199,7 +252,7 @@ private fun CenterActionOrb(
             )
             .clip(CircleShape)
             .background(UIActionBrush, CircleShape)
-            .border(1.5.dp, Color.White.copy(alpha = if (UIIsDarkTheme) 0.28f else 0.55f), CircleShape)
+            .border(1.5.dp, Color.White.copy(alpha = if (UIIsDarkTheme) 0.34f else 0.65f), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -213,7 +266,7 @@ private fun CenterActionOrb(
 }
 
 /**
- * 极简无框文字标签栏：选中项加粗 + 短胶囊底标，取代厚重的灰色分段框。
+ * 极简无框文字标签栏：选中项加粗 + 动态居中胶囊底标 + 等宽数字计数。
  */
 @Composable
 fun UIUnderlineTabs(
@@ -230,8 +283,17 @@ fun UIUnderlineTabs(
     ) {
         tabs.forEach { tab ->
             val selected = tab.key == selectedKey
-            val labelText = if (tab.count != null) "${tab.label} ${tab.count}" else tab.label
             val interactionSource = remember { MutableInteractionSource() }
+            val textColor by animateColorAsState(
+                targetValue = if (selected) UIFriendBarTitleColor else UIFriendBarItemMetaColor,
+                animationSpec = tween(180),
+                label = "tabTextColor"
+            )
+            val indicatorWidth by animateDpAsState(
+                targetValue = if (selected) 24.dp else 0.dp,
+                animationSpec = tween(200),
+                label = "tabIndicatorWidth"
+            )
 
             Column(
                 modifier = Modifier
@@ -243,26 +305,37 @@ fun UIUnderlineTabs(
                     .padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    text = labelText,
-                    fontSize = 14.5.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (selected) UIFriendBarTitleColor else UIFriendBarItemMetaColor,
-                    maxLines = 1
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = tab.label,
+                        fontSize = 14.5.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = textColor,
+                        maxLines = 1
+                    )
+                    if (tab.count != null) {
+                        Text(
+                            text = tab.count.toString(),
+                            style = TextStyle(
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontFeatureSettings = "tnum",
+                                color = if (selected) UIFriendBarTagTextBlue else UIFriendBarItemMetaColor.copy(alpha = 0.78f)
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                }
                 Spacer(Modifier.height(5.dp))
                 Box(
                     modifier = Modifier
-                        .width(18.dp)
+                        .width(indicatorWidth)
                         .height(3.dp)
                         .clip(RoundedCornerShape(50))
-                        .then(
-                            if (selected) {
-                                Modifier.background(UIActionBrush)
-                            } else {
-                                Modifier.background(Color.Transparent)
-                            }
-                        )
+                        .background(if (selected) UIActionBrush else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)))
                 )
             }
         }
@@ -289,7 +362,7 @@ fun UICircleIconButton(
             .shadow(2.dp, CircleShape, clip = false, ambientColor = UIShadowSoft, spotColor = UIShadowSoft)
             .clip(CircleShape)
             .background(containerColor, CircleShape)
-            .border(1.dp, borderColor, CircleShape)
+            .border(0.85.dp, borderColor, CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -297,7 +370,7 @@ fun UICircleIconButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = tint,
-            modifier = Modifier.size(19.dp)
+            modifier = Modifier.size(18.dp)
         )
     }
 }
@@ -319,22 +392,31 @@ fun UIHomeHeaderBar(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        UIAvatar(
-            name = "我",
-            avatarPath = userAvatarPath,
-            size = 38.dp,
-            shape = CircleShape,
+        Box(
             modifier = Modifier
-                .border(1.dp, UIGlassStroke, CircleShape)
-                .clickable(onClick = onAvatarClick)
-        )
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(UIActionBrush)
+                .padding(1.5.dp)
+                .clip(CircleShape)
+                .background(UIGlassSurfaceStrong)
+                .clickable(onClick = onAvatarClick),
+            contentAlignment = Alignment.Center
+        ) {
+            UIAvatar(
+                name = "我",
+                avatarPath = userAvatarPath,
+                size = 37.dp,
+                shape = CircleShape,
+            )
+        }
         Spacer(Modifier.width(12.dp))
         Text(
             text = title,
             modifier = Modifier.weight(1f),
-            fontSize = 21.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.3).sp,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.4).sp,
             color = UIFriendBarTitleColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

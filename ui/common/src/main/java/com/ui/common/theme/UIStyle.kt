@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -26,7 +27,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
@@ -43,33 +43,33 @@ val UIRadiusTab = 12.dp
 /** 宣纸 / 曜石 / 星辰青蓝粉紫极光玻璃层与结构描边。 */
 val UIGlassBar: Color
     @Composable @ReadOnlyComposable get() = when {
-        UIIsStarryTheme -> Color(0xEB0E1338)
+        UIIsStarryTheme -> Color(0xF00E1338)
         UIIsDarkTheme -> Color(0xF5171310)
         else -> Color(0xF7FAF6EE)
     }
 val UIGlassSurface: Color
     @Composable @ReadOnlyComposable get() = when {
-        UIIsStarryTheme -> Color(0xBF171C47)
+        UIIsStarryTheme -> Color(0xC4171D48)
         UIIsDarkTheme -> Color(0xFF251F1A)
         else -> Color(0xFFF1ECE1)
     }
 val UIGlassSurfaceStrong: Color
     @Composable @ReadOnlyComposable get() = when {
-        UIIsStarryTheme -> Color(0xBA121638)
+        UIIsStarryTheme -> Color(0xCC12173C)
         UIIsDarkTheme -> Color(0xFF1D1815)
         else -> Color(0xFFFFFDF9)
     }
 val UIGlassStroke: Color
     @Composable @ReadOnlyComposable get() = when {
-        UIIsStarryTheme -> Color(0x4D7DD3FC)
-        UIIsDarkTheme -> Color(0x2BF5E8D8)
-        else -> Color(0x21241C14)
+        UIIsStarryTheme -> Color(0x2E8EC5FC)
+        UIIsDarkTheme -> Color(0x22F5E8D8)
+        else -> Color(0x1D241C14)
     }
 val UIGlassHighlight: Color
     @Composable @ReadOnlyComposable get() = when {
-        UIIsStarryTheme -> Color(0x47F472B6)
+        UIIsStarryTheme -> Color(0x47BAE6FD)
         UIIsDarkTheme -> Color(0x24F5E8D8)
-        else -> Color(0xCCFFFDF9)
+        else -> Color(0xE6FFFFFF)
     }
 
 /** 输入框与内嵌区域底色。 */
@@ -296,11 +296,16 @@ private fun StarrySkyCanvas() {
             radius = size.width * 0.78f,
             center = violetCenter
         )
+        // 顶部柔和极光丝带与星尘微光
+        val auroraCenter = Offset(size.width * 0.52f, size.height * 0.12f)
         drawCircle(
-            color = Color(0x217DD3FC),
-            radius = size.width * 0.44f,
-            center = Offset(size.width * 0.66f, size.height * 0.16f),
-            style = Stroke(width = 0.9.dp.toPx())
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x2667E8F9), Color(0x12818CF8), Color.Transparent),
+                center = auroraCenter,
+                radius = size.width * 0.85f
+            ),
+            radius = size.width * 0.85f,
+            center = auroraCenter
         )
 
         StarFieldSpecs.forEach { star ->
@@ -395,7 +400,7 @@ fun UIGradientBackground(
 }
 
 /**
- * 统一的纸面/曜石卡片皮肤：轻投影 + 利落圆角 + 实底 + 精细描边。
+ * 统一的纸面/曜石/极光玻璃卡片皮肤：轻投影 + 利落圆角 + 实底 + 精细描边 + 顶部高光棱线。
  */
 @Composable
 fun Modifier.uiCard(
@@ -403,11 +408,31 @@ fun Modifier.uiCard(
     color: Color = UIGlassSurfaceStrong,
     borderColor: Color = UIGlassStroke,
     elevation: Dp = 3.dp
-): Modifier = this
-    .shadow(elevation, shape, clip = false, ambientColor = UIShadowSoft, spotColor = UIShadowSoft)
-    .clip(shape)
-    .background(color, shape)
-    .border(1.dp, borderColor, shape)
+): Modifier {
+    val highlightColor = UIGlassHighlight
+    return this
+        .shadow(elevation, shape, clip = false, ambientColor = UIShadowSoft, spotColor = UIShadowSoft)
+        .clip(shape)
+        .background(color, shape)
+        .border(0.85.dp, borderColor, shape)
+        .drawWithContent {
+            drawContent()
+            if (size.width > 0f && size.height > 0f) {
+                val inset = (size.width * 0.12f).coerceAtMost(24.dp.toPx())
+                val y = 0.85.dp.toPx()
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color.Transparent, highlightColor, Color.Transparent),
+                        startX = inset,
+                        endX = (size.width - inset).coerceAtLeast(inset + 1f)
+                    ),
+                    start = Offset(inset, y),
+                    end = Offset((size.width - inset).coerceAtLeast(inset + 1f), y),
+                    strokeWidth = 0.85.dp.toPx()
+                )
+            }
+        }
+}
 
 /** 控件级皮肤：用于输入框、方圆按钮与筛选芯片，触感紧凑利落。 */
 @Composable
@@ -419,7 +444,7 @@ fun Modifier.uiControl(
     .shadow(1.5.dp, shape, clip = false, ambientColor = UIShadowSoft, spotColor = UIShadowSoft)
     .clip(shape)
     .background(color, shape)
-    .border(1.dp, borderColor, shape)
+    .border(0.85.dp, borderColor, shape)
 
 /** 贴边栏的底部 0.75dp 建筑细线，用 drawBehind 绘制不占布局高度。 */
 @Composable

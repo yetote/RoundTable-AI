@@ -53,7 +53,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Checkroom
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -124,6 +123,7 @@ import com.ui.common.theme.UIRadiusBubbleTail
 import com.ui.common.theme.UIRadiusCard
 import com.ui.common.theme.UIRadiusControl
 import com.ui.common.theme.UIShadowSoft
+import com.ui.common.theme.UISheetDialog
 import com.ui.common.theme.uiCard
 import com.ui.common.theme.uiControl
 import com.ui.common.theme.uiHairlineBottom
@@ -410,33 +410,24 @@ fun UIFriendChatPage(
     }
 
     if (showThoughtDialog && fullThought.isNotBlank()) {
-        AlertDialog(
-            onDismissRequest = { showThoughtDialog = false },
-            title = {
-                Text(
-                    text = "$friendName 的思考过程",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = UIFriendBarTitleColor
-                )
-            },
-            text = {
-                Text(
-                    text = fullThought,
-                    modifier = Modifier
-                        .heightIn(max = 320.dp)
-                        .verticalScroll(rememberScrollState()),
-                    fontSize = 13.sp,
-                    lineHeight = 20.sp,
-                    color = UIFriendBarTitleColor.copy(alpha = 0.85f)
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showThoughtDialog = false }) {
-                    Text("收起")
-                }
-            }
-        )
+        UISheetDialog(
+            title = "$friendName 的思考过程",
+            subtitle = "完整推理链路记录",
+            dismissLabel = "收起",
+            onDismiss = { showThoughtDialog = false },
+            maxHeight = 460.dp,
+        ) {
+            Text(
+                text = fullThought,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .verticalScroll(rememberScrollState()),
+                fontSize = 13.5.sp,
+                lineHeight = 21.sp,
+                color = UIFriendBarTitleColor.copy(alpha = 0.88f)
+            )
+        }
     }
 
     if (pickingSkin) {
@@ -1047,6 +1038,7 @@ private fun ChatInputBar(
     val canSend = input.isNotBlank() && !isSending
     val showStop = isSending
     val buttonEnabled = showStop || canSend
+    val inputBorder = if (input.isNotBlank()) UIFriendBarTagTextBlue.copy(alpha = 0.42f) else UIGlassStroke
 
     Row(
         modifier = Modifier
@@ -1054,8 +1046,8 @@ private fun ChatInputBar(
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .uiCard(
                 shape = RoundedCornerShape(UIRadiusCard),
-                color = UIGlassSurfaceStrong.copy(alpha = 0.70f),
-                elevation = 4.dp
+                color = UIGlassSurfaceStrong.copy(alpha = 0.86f),
+                elevation = 5.dp
             )
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.Bottom
@@ -1064,8 +1056,8 @@ private fun ChatInputBar(
             modifier = Modifier
                 .weight(1f)
                 .clip(RoundedCornerShape(14.dp))
-                .background(UIAtelierSand.copy(alpha = 0.56f))
-                .border(0.8.dp, UIGlassStroke, RoundedCornerShape(14.dp))
+                .background(UIAtelierSand.copy(alpha = 0.62f))
+                .border(0.85.dp, inputBorder, RoundedCornerShape(14.dp))
                 .heightIn(min = UIComposerHeight)
                 .padding(horizontal = 14.dp, vertical = 9.dp),
             contentAlignment = Alignment.CenterStart

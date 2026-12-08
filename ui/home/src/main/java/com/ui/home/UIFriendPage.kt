@@ -17,15 +17,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -231,7 +234,7 @@ private fun CompactProbeBar(
     onCancelProbe: () -> Unit,
     onRetryFailed: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(14.dp)
     val dotColor = if (isProbing) UIAtelierBrass else UIFriendBarRed
     val summary = when {
         isProbing && probeTotal > 0 -> "正在探活 $probeCompleted / $probeTotal"
@@ -239,41 +242,68 @@ private fun CompactProbeBar(
         else -> "已测 $probedCount/$createdCount · $aliveCount 可用 · $failedCount 异常"
     }
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .clip(shape)
-            .background(UIGlassSurfaceStrong)
-            .border(1.dp, UIGlassStroke, shape)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .uiCard(shape = shape, color = UIGlassSurfaceStrong, borderColor = UIGlassStroke, elevation = 2.dp)
+            .padding(horizontal = 13.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(dotColor)
-        )
-        Text(
-            text = summary,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = TextStyle(fontSize = 11.5.sp, color = UIFriendBarItemSubtitleColor)
-        )
-        Text(
-            text = if (isProbing) "停止" else "重测异常",
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(UIFriendBarTagBgBlue)
-                .clickable(onClick = if (isProbing) onCancelProbe else onRetryFailed)
-                .padding(horizontal = 9.dp, vertical = 4.dp),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = UIFriendBarTagTextBlue
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+            Text(
+                text = summary,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                    color = UIFriendBarItemSubtitleColor
+                )
+            )
+            Text(
+                text = if (isProbing) "停止" else "重测异常",
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(UIFriendBarTagBgBlue)
+                    .border(0.6.dp, UIFriendBarTagTextBlue.copy(alpha = 0.28f), RoundedCornerShape(8.dp))
+                    .clickable(onClick = if (isProbing) onCancelProbe else onRetryFailed)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = UIFriendBarTagTextBlue
+            )
+        }
+        if (isProbing && probeTotal > 0) {
+            val fraction = (probeCompleted.toFloat() / probeTotal.toFloat()).coerceIn(0.05f, 1f)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(UIGlassStroke)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(fraction)
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(UIActionBrush)
+                )
+            }
+        }
     }
 }
 
@@ -287,6 +317,22 @@ private fun EmptyFriends(hasSearch: Boolean, onCreateClick: () -> Unit) {
             .padding(horizontal = 24.dp, vertical = 34.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(15.dp))
+                .background(UIFriendBarTagBgBlue)
+                .border(0.8.dp, UIFriendBarTagTextBlue.copy(alpha = 0.24f), RoundedCornerShape(15.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (hasSearch) Icons.Filled.Search else Icons.Filled.AutoAwesome,
+                contentDescription = null,
+                tint = UIFriendBarTagTextBlue,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Spacer(Modifier.height(14.dp))
         Text(
             text = if (hasSearch) "没有找到匹配的智能体" else "还没有 AI 好友",
             fontSize = 16.sp,

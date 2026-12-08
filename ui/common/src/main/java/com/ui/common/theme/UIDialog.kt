@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,7 +62,7 @@ fun UIIosDialog(
                 .padding(horizontal = 20.dp)
                 .widthIn(max = maxWidth)
                 .fillMaxWidth()
-                .uiCard(shape = RoundedCornerShape(UIRadiusSheet), elevation = 16.dp)
+                .uiCard(shape = RoundedCornerShape(UIRadiusSheet), color = UIDialogSurface, elevation = 18.dp)
                 .padding(horizontal = 20.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -108,7 +109,7 @@ fun UISheetDialog(
                 .widthIn(max = maxWidth)
                 .fillMaxWidth()
                 .heightIn(max = maxHeight)
-                .uiCard(shape = RoundedCornerShape(UIRadiusSheet), elevation = 18.dp)
+                .uiCard(shape = RoundedCornerShape(UIRadiusSheet), color = UIDialogSurface, elevation = 20.dp)
                 .padding(vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -321,11 +322,19 @@ fun UIDialogButtons(
             }
         }
         val usePrimaryBrush = confirmColor == UIFriendBarTagTextBlue
+        val confirmShape = RoundedCornerShape(UIRadiusControl)
         Box(
             modifier = Modifier
                 .weight(1f)
                 .height(44.dp)
-                .clip(RoundedCornerShape(UIRadiusControl))
+                .then(
+                    if (confirmEnabled && usePrimaryBrush) {
+                        Modifier.shadow(6.dp, confirmShape, clip = false, ambientColor = UIBlobBlue, spotColor = UIBlobBlue)
+                    } else {
+                        Modifier
+                    }
+                )
+                .clip(confirmShape)
                 .then(
                     if (usePrimaryBrush && confirmEnabled) {
                         Modifier.background(UIActionBrush)
