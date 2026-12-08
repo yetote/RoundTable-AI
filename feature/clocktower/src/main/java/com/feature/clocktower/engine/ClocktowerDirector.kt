@@ -1864,7 +1864,7 @@ class ClocktowerDirector(
                     storytellerMutex = storytellerMutex,
                     table = table,
                     actor = actor,
-                    contextSummary = buildInfoRoleContext(table.game, actor),
+                    contextSummary = buildInfoRoleContext(table, actor),
                     suggestedInfo = suggested,
                 )
                 PreparedNightRoleOutcome(seat, info = info, secretText = info)
@@ -1913,8 +1913,17 @@ class ClocktowerDirector(
         else -> actor.apparentRole.abilitySummary
     }
 
-    private fun buildInfoRoleContext(game: ClocktowerGame, actor: ClocktowerPlayer): String =
-        when (actor.apparentRole) {
+    private enum class StorytellerAlertScope {
+        INFO,
+        EXECUTION,
+        NIGHT_KILL,
+        BARBER_SWAP,
+        GENERAL_PICK,
+    }
+
+    private fun buildInfoRoleContext(table: ClocktowerTable, actor: ClocktowerPlayer): String {
+        val game = table.game
+        return when (actor.apparentRole) {
             ClocktowerRole.WASHERWOMAN -> {
                 val towns = game.players.filter { it.seat != actor.seat && it.effectiveRole.team == ClocktowerTeam.TOWNSFOLK }
                     .joinToString("、") { "${it.seat}号(${it.effectiveRole.zhName})" }
@@ -1950,11 +1959,60 @@ class ClocktowerDirector(
                 val minions = game.players.filter { it.effectiveRole.team == ClocktowerTeam.MINION }.joinToString("、") { "${it.seat}号" }
                 "恶魔：$demons；爪牙：$minions"
             }
+            ClocktowerRole.MATHEMATICIAN -> {
+                "昨日黎明至今因他人能力干扰而运行异常的玩家实数：${game.anomalizedTonightCount} 人｜${describeGrimoireOverview(game)}"
+            }
+            ClocktowerRole.FLOWERGIRL -> {
+                val voteLogs = table.transcript
+                    .filter { it.day == game.day - 1 && it.kind == ClocktowerMsgKind.VOTE }
+                    .joinToString("；") { "${it.seat ?: "?"}号：${it.text}" }
+                    .ifBlank { "昨日无公开投票记录" }
+                "昨日处决投票实态（恶魔${if (game.demonVotedToday) "曾投赞成票" else "未投赞成票"}）：$voteLogs"
+            }
+            ClocktowerRole.TOWN_CRIER -> {
+                val nomLogs = table.transcript
+                    .filter { it.day == game.day - 1 && it.kind == ClocktowerMsgKind.NOMINATION }
+                    .joinToString("；") { it.text }
+                    .ifBlank { "昨日无提名记录" }
+                "昨日白天提名实态（爪牙${if (game.minionNominatedToday) "曾发起提名" else "未发起提名"}）：$nomLogs"
+            }
+            ClocktowerRole.ORACLE -> {
+                val deadPlayers = game.players.filter { !it.alive }
+                val deadDesc = deadPlayers.joinToString("、") { p ->
+                    "${p.seat}号「${p.name}」(${p.effectiveRole.zhName}${if (p.isEvil) "·邪恶" else ""})"
+                }.ifBlank { "暂无死亡玩家" }
+                "当前已死亡玩家（邪恶共 ${deadPlayers.count { it.isEvil }} 人）：$deadDesc"
+            }
+            ClocktowerRole.JUGGLER -> {
+                val jugglerAnnouncement = table.transcript.lastOrNull {
+                    it.day == 1 && it.kind == ClocktowerMsgKind.STORYTELLER && it.text.contains("【杂耍艺人】") && it.text.contains("${actor.seat}号")
+                }?.text
+                val day1Speech = table.transcript
+                    .filter { it.day == 1 && it.seat == actor.seat && it.kind == ClocktowerMsgKind.SPEECH }
+                    .joinToString(" / ") { it.text }
+                val breakdown = if (game.jugglerGuesses.isEmpty()) {
+                    "首日未进行有效猜测"
+                } else {
+                    game.jugglerGuesses.entries.sortedBy { it.key }.joinToString("；") { (tSeat, guessed) ->
+                        val actual = game.findPlayer(tSeat)?.effectiveRole
+                        val hitMark = if (actual == guessed) "✓命中" else "✗实际【${actual?.zhName ?: "未知"}】"
+                        "${tSeat}号猜【${guessed.zhName}】→$hitMark"
+                    }
+                }
+                buildString {
+                    append("首日公开猜测原文：「${jugglerAnnouncement ?: "无记录"}」")
+                    if (day1Speech.isNotBlank()) {
+                        append("\n首日公聊发言原文：「$day1Speech」")
+                    }
+                    append("\n逐条核对：$breakdown（实际命中 ${game.jugglerCorrectCount ?: 0} 个）")
+                }
+            }
             ClocktowerRole.SAVANT ->
                 "博学者白天获取两条一真一假的情报｜${describeGrimoireOverview(game)}"
             ClocktowerRole.SPY -> "夜间向间谍展示当前魔典状态，可直接发送或调整补充"
             else -> "说书人向 ${actor.seat}号「${actor.name}」发送信息"
         }
+    }
 
     private fun describeDrunkOrPoisonReasons(game: ClocktowerGame, player: ClocktowerPlayer): List<String> = buildList {
         if (player.trueRole == ClocktowerRole.DRUNK) {
@@ -1986,29 +2044,63 @@ class ClocktowerDirector(
         }
     }
 
-    private fun describeGlobalRuleAlerts(game: ClocktowerGame, target: ClocktowerPlayer? = null): List<String> = buildList {
+    private fun describeGlobalRuleAlerts(
+        game: ClocktowerGame,
+        target: ClocktowerPlayer? = null,
+        scope: StorytellerAlertScope = StorytellerAlertScope.INFO,
+    ): List<String> = buildList {
+        val hasVortoxInGame = game.players.any { it.effectiveRole == ClocktowerRole.VORTEX }
         if (game.hasActiveVortox()) {
-            if (target != null && target.effectiveRole.team == ClocktowerTeam.TOWNSFOLK) {
-                add("🌀【涡流全局生效】场上【涡流】存活且清醒，所有镇民技能信息必须为假（请给虚假/误导情报）！")
+            when {
+                target != null && target.effectiveRole.team == ClocktowerTeam.TOWNSFOLK ->
+                    add("🌀【涡流全局生效】场上【涡流】存活且清醒，所有镇民技能信息必须为假（请给虚假/误导情报）！")
+                target != null ->
+                    add("[未生效] 🌀【涡流在场】场上【涡流】存活且清醒（仅作用于镇民信息与黄昏无处决判负，不作用于当前非镇民目标）")
+                scope == StorytellerAlertScope.EXECUTION ->
+                    add("🌀【涡流在场】场上【涡流】存活且清醒：今日无处决直接判邪恶获胜。")
+                else ->
+                    add("[未生效] 🌀【涡流在场】仅作用于镇民信息与黄昏无处决判负，不影响本次裁定。")
+            }
+        } else if (hasVortoxInGame) {
+            add("[未生效] 🌀【涡流已失效】场上【涡流】已死亡或醉酒/中毒，镇民信息与处决判定已恢复正常。")
+        }
+        val minstrel = game.players.firstOrNull { it.alive && it.effectiveRole == ClocktowerRole.MINSTREL }
+        val minstrelDrunkCount = game.players.count { it.alive && it.drunkTurnsRemaining > 0 && it.effectiveRole != ClocktowerRole.MINSTREL }
+        if (minstrel != null && minstrelDrunkCount >= 2) {
+            val appliesToTarget = target != null && target.seat != minstrel.seat && target.drunkTurnsRemaining > 0
+            if (appliesToTarget) {
+                add("🍺【吟游诗人全场醉酒】昨日处决了爪牙，${target.seat}号当前正受吟游诗人效果醉酒中。")
             } else {
-                add("🌀【涡流在场】场上【涡流】存活且清醒：所有镇民能力信息必为假，今日无处决直接判邪恶胜。")
+                add("[未生效] 🍺【吟游诗人全场醉酒】昨日处决了爪牙（本全局效果不对当前目标/裁定生效）。")
             }
         }
-        val minstrelDrunkCount = game.players.count { it.alive && it.drunkTurnsRemaining > 0 && it.effectiveRole != ClocktowerRole.MINSTREL }
-        if (minstrelDrunkCount >= 2 && game.players.any { it.alive && it.effectiveRole == ClocktowerRole.MINSTREL }) {
-            add("🍺【吟游诗人全场醉酒】昨日处决了爪牙，除吟游诗人外全场其余玩家当前醉酒中。")
-        }
         if (game.hasLiveTwinStalemate()) {
-            add("👥【镜像双子对峙】善良双子 ${game.goodTwinSeat}号 与邪恶双子 ${game.evilTwinSeat}号 均存活，恶魔死亡不会立即结束游戏。")
+            if (scope == StorytellerAlertScope.EXECUTION) {
+                add("👥【镜像双子对峙】善良双子 ${game.goodTwinSeat}号 与邪恶双子 ${game.evilTwinSeat}号 均存活，恶魔死亡不会立即结束游戏，处决善良双子邪恶直接获胜。")
+            } else {
+                add("[未生效] 👥【镜像双子对峙】善良双子 ${game.goodTwinSeat}号 与邪恶双子 ${game.evilTwinSeat}号 均存活（仅影响处决胜负，不影响本次裁定）。")
+            }
         }
         if (game.mastermindExtraDay) {
-            add("⏳【主谋额外日】原恶魔已被处决，今天黄昏将直接按是否处决与被处决者阵营结算胜负。")
+            if (scope == StorytellerAlertScope.EXECUTION) {
+                add("⏳【主谋额外日】原恶魔已被处决，今天黄昏将直接按是否处决与被处决者阵营结算胜负。")
+            } else {
+                add("[未生效] ⏳【主谋额外日】原恶魔已被处决（仅在黄昏处决结算胜负时生效，不影响本次裁定）。")
+            }
         }
         if (game.barberPending) {
-            add("💈【理发师待换位】理发师已死，今晚恶魔可选择互换两名玩家角色。")
+            if (scope == StorytellerAlertScope.BARBER_SWAP) {
+                add("💈【理发师待换位】理发师已死，今晚恶魔可选择互换两名玩家角色。")
+            } else {
+                add("[未生效] 💈【理发师待换位】理发师已死（仅在恶魔夜间互换角色时生效，不影响本次裁定）。")
+            }
         }
         if (game.outsiderDiedToday && game.players.any { (it.alive || it.vigormortisRetained) && it.effectiveRole == ClocktowerRole.GODFATHER && game.isSoberAndHealthy(it.seat) }) {
-            add("🎩【教父条件已满足】今日已有外来者死亡，今晚教父可额外杀人。")
+            if (scope == StorytellerAlertScope.NIGHT_KILL) {
+                add("🎩【教父条件已满足】今日已有外来者死亡，今晚教父可额外杀人。")
+            } else {
+                add("[未生效] 🎩【教父条件已满足】今日已有外来者死亡（仅在教父夜间额外击杀时生效，不影响本次裁定）。")
+            }
         }
     }
 
@@ -2062,19 +2154,13 @@ class ClocktowerDirector(
             }
             if (target.protectedTonight || target.protectedFromDemonTonight) add("受保护")
         }
-        val globalAlerts = describeGlobalRuleAlerts(table.game, target)
+        val globalAlerts = describeGlobalRuleAlerts(table.game, target, StorytellerAlertScope.INFO)
         val alertLines = buildList {
             if (hasPoison || hasDrunk) {
                 val head = if (hasPoison) "☠️【警告：目标当前中毒/醉毒】" else "🍺【警告：目标当前醉酒中】"
                 add("$head 原因：${dpReasons.joinToString("、")}。能力已失效，可给出虚假或误导信息！")
             }
             addAll(globalAlerts)
-        }
-        val enrichedContext = buildString {
-            append(contextSummary)
-            if (globalAlerts.isNotEmpty() && !contextSummary.contains("涡流")) {
-                append("\n全局规则提醒：${globalAlerts.joinToString("；")}")
-            }
         }
         val req = ClocktowerHumanRequest.StorytellerInfo(
             seat = target.seat,
@@ -2086,7 +2172,7 @@ class ClocktowerDirector(
             abilitySummary = abilitySummary,
             statusSummary = statusParts.joinToString(" · "),
             isHealthyAndSober = table.game.isSoberAndHealthy(target.seat) && !vortoxOnTownsfolk,
-            contextSummary = enrichedContext,
+            contextSummary = contextSummary,
             suggestedInfo = suggestedInfo,
             alertBanner = alertLines.takeIf { it.isNotEmpty() }?.joinToString("\n"),
         )
@@ -2121,10 +2207,11 @@ class ClocktowerDirector(
         allowPass: Boolean = true,
         referenceSeat: Int = validTargets.firstOrNull() ?: 1,
         alertBanner: String? = null,
+        scope: StorytellerAlertScope = StorytellerAlertScope.GENERAL_PICK,
     ): Int? {
         val ai = storytellerAi ?: return null
         if (!table.game.humanStoryteller || validTargets.isEmpty()) return null
-        val globalAlerts = describeGlobalRuleAlerts(table.game)
+        val globalAlerts = describeGlobalRuleAlerts(table.game, scope = scope)
         val mergedAlert = listOfNotNull(
             alertBanner?.takeIf { it.isNotBlank() },
             globalAlerts.takeIf { it.isNotEmpty() }?.joinToString("\n"),
@@ -2285,7 +2372,7 @@ class ClocktowerDirector(
         )
         val info = resolveStorytellerDelivery(
             initial, savant, roleTitleForStoryteller(savant), roleTeamForStoryteller(savant),
-            roleAbilityForStoryteller(savant), buildInfoRoleContext(initial.game, savant), suggested,
+            roleAbilityForStoryteller(savant), buildInfoRoleContext(initial, savant), suggested,
         )
         val updated = initial.copy(game = initial.game.appendStoryHint(savant.seat, info))
             .appendSecret(savant.seat, info)
@@ -3795,6 +3882,7 @@ class ClocktowerDirector(
                 validTargets = listOf(blockSeat),
                 allowPass = true,
                 referenceSeat = blockSeat,
+                scope = StorytellerAlertScope.EXECUTION,
             )
             savedPick == blockSeat
         } else {

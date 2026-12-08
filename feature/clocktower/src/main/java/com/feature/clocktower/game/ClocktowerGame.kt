@@ -967,7 +967,14 @@ data class ClocktowerGame(
             ClocktowerRole.JUGGLER -> {
                 val actual = jugglerCorrectCount ?: 0
                 val reported = if (sober) actual else ((actual + 1).coerceAtMost(5))
-                "【第 $day 夜·杂耍艺人】你首个白天公开猜测的身份命中了 $reported 个。"
+                val guessSummary = jugglerGuesses.entries
+                    .sortedBy { it.key }
+                    .joinToString("、") { (s, r) -> "${s}号=${r.zhName}" }
+                if (guessSummary.isNotBlank()) {
+                    "【第 $day 夜·杂耍艺人】针对你首个白天的公开猜测（$guessSummary），命中了 $reported 个。"
+                } else {
+                    "【第 $day 夜·杂耍艺人】你首个白天公开猜测的身份命中了 $reported 个。"
+                }
             }
 
             ClocktowerRole.SAGE -> {

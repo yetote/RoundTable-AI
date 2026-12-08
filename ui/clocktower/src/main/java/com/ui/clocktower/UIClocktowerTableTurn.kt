@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ui.clocktower.data.UIClocktowerHumanAction
@@ -736,28 +737,60 @@ private fun StorytellerAlertBanner(
     text: String,
     night: Boolean,
 ) {
+    val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    if (lines.isEmpty()) return
+    val activeLines = lines.filter { !it.startsWith("[未生效]") }
+    val primaryActive = activeLines.firstOrNull() ?: lines.first()
     val bannerColor = when {
-        text.contains("涡流") || text.contains("双子") || text.contains("主谋") -> UITableTokens.VoteRed
-        text.contains("毒") -> if (night) Color(0xFFB88AF7) else UITableTokens.PoisonPurple
-        text.contains("醉") -> if (night) Color(0xFFF5A54A) else Color(0xFFD9822B)
+        activeLines.isEmpty() -> if (night) Color(0xFF7D746B) else Color(0xFF8C847B)
+        primaryActive.contains("涡流") || primaryActive.contains("双子") || primaryActive.contains("主谋") -> UITableTokens.VoteRed
+        primaryActive.contains("毒") -> if (night) Color(0xFFB88AF7) else UITableTokens.PoisonPurple
+        primaryActive.contains("醉") -> if (night) Color(0xFFF5A54A) else Color(0xFFD9822B)
         else -> if (night) UITableTokens.SelfBlueNight else UITableTokens.SelfBlue
     }
-    Row(
+    val activeTextColor = if (night) Color(0xFFF3ECE2) else Color(0xFF1A1613)
+    val inactiveTextColor = if (night) Color(0xFF8E857B) else Color(0xFF8C847B)
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(UIRadiusControl))
-            .background(bannerColor.copy(alpha = if (night) 0.18f else 0.12f))
-            .border(1.dp, bannerColor.copy(alpha = if (night) 0.55f else 0.42f), RoundedCornerShape(UIRadiusControl))
+            .background(bannerColor.copy(alpha = if (night) 0.14f else 0.08f))
+            .border(1.dp, bannerColor.copy(alpha = if (night) 0.45f else 0.35f), RoundedCornerShape(UIRadiusControl))
             .padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Text(
-            text = text,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = bannerColor,
-            lineHeight = 16.sp,
-        )
+        lines.forEach { rawLine ->
+            val inactive = rawLine.startsWith("[未生效]")
+            val displayText = rawLine.removePrefix("[未生效]").trim()
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = if (inactive) "未生效" else "生效",
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (inactive) inactiveTextColor else Color.White,
+                    modifier = Modifier
+                        .padding(top = 1.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(
+                            if (inactive) inactiveTextColor.copy(alpha = 0.14f)
+                            else bannerColor,
+                        )
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                )
+                Text(
+                    text = displayText,
+                    fontSize = 11.8.sp,
+                    fontWeight = if (inactive) FontWeight.Normal else FontWeight.SemiBold,
+                    color = if (inactive) inactiveTextColor else activeTextColor,
+                    textDecoration = if (inactive) TextDecoration.LineThrough else TextDecoration.None,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
     }
 }
 

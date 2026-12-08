@@ -3903,4 +3903,108 @@ class ClocktowerDirectorTest {
         assertTrue("艺术家在公聊发言时应已看到说书人回答", artistSawAnswerInPublicSpeech)
         assertTrue("杂耍艺人应在公聊结束之后公开猜测", jugglerIdx > lastPublicSpeechIdx)
     }
+
+    @Test
+    fun `说书人信息裁定不重复展示全局规则并区分生效状态且杂耍艺人包含原文`() = runBlocking {
+        val players = listOf(
+            ClocktowerPlayer(1, "f1", "P1", trueRole = ClocktowerRole.JUGGLER),
+            ClocktowerPlayer(2, "f2", "P2", trueRole = ClocktowerRole.CLOCKMAKER),
+            ClocktowerPlayer(3, "f3", "P3", trueRole = ClocktowerRole.MUTANT),
+            ClocktowerPlayer(4, "f4", "P4", trueRole = ClocktowerRole.EVIL_TWIN),
+            ClocktowerPlayer(5, "f5", "P5", trueRole = ClocktowerRole.VORTEX),
+        )
+        val captured = mutableListOf<ClocktowerHumanRequest.StorytellerInfo>()
+        val stAi = object : IAI {
+            override var brandName = "ST"
+            override var company = "ST"
+            override var modelSet = mutableSetOf<String>()
+            override suspend fun requestModel() = Unit
+            @Suppress("DEPRECATION")
+            override suspend fun chat(message: String, model: String) = ""
+            override suspend fun chat(
+                messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+            ): String = messages.lastOrNull()?.content.orEmpty()
+        }
+        val agents = players.associate { p ->
+            p.seat to ClocktowerSeatAgent(
+                p.friendId, "mock", false,
+                object : IAI {
+                    override var brandName = "AI"
+                    override var company = "AI"
+                    override var modelSet = mutableSetOf<String>()
+                    override suspend fun requestModel() = Unit
+                    @Suppress("DEPRECATION")
+                    override suspend fun chat(message: String, model: String) = ""
+                    override suspend fun chat(
+                        messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                        enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+                    ): String = "略"
+                },
+            )
+        }
+        val game = ClocktowerGame(
+            day = 2,
+            phase = ClocktowerPhase.OTHER_NIGHT,
+            players = players,
+            script = ClocktowerScript.SECTS_AND_VIOLETS,
+            humanStoryteller = true,
+            evilTwinSeat = 4,
+            goodTwinSeat = 2,
+            jugglerGuesses = mapOf(2 to ClocktowerRole.CLOCKMAKER, 5 to ClocktowerRole.NO_DASHII),
+            jugglerCorrectCount = 1,
+            nightProgressStep = 6,
+        )
+        val initial = ClocktowerTable(
+            game = game,
+            transcript = listOf(
+                ClocktowerMessage(
+                    day = 1,
+                    phase = ClocktowerPhase.DAY_PUBLIC,
+                    seat = 1,
+                    kind = ClocktowerMsgKind.SPEECH,
+                    text = "我跳杂耍艺人，先报一下我的猜测。",
+                ),
+                ClocktowerMessage(
+                    day = 1,
+                    phase = ClocktowerPhase.DAY_PUBLIC,
+                    seat = null,
+                    kind = ClocktowerMsgKind.STORYTELLER,
+                    text = "1号发动【杂耍艺人】公开猜测：2号是【钟表匠】、5号是【诺-达鲺】。",
+                ),
+            ),
+        )
+        val job = launch {
+            ClocktowerDirector(
+                agents = agents,
+                random = Random(1),
+                pacing = TablePacing(TableTurnLimit.FAST),
+                storytellerAi = stAi,
+                streamIntervalMs = 0L,
+                duskPauseMs = 0L,
+                onHumanRequest = { req ->
+                    if (req is ClocktowerHumanRequest.StorytellerInfo) captured += req
+                },
+            ).play(initial) { updated ->
+                if (updated.game.phase != ClocktowerPhase.OTHER_NIGHT) {
+                    throw CancellationException("stop after night 2")
+                }
+            }
+        }
+        try {
+            job.join()
+        } catch (_: CancellationException) {
+        }
+
+        val jugglerReq = captured.firstOrNull { it.seat == 1 }
+        assertNotNull("第2夜应为杂耍艺人弹出说书人给信息", jugglerReq)
+        val req = jugglerReq!!
+        val alert = req.alertBanner.orEmpty()
+        assertFalse("contextSummary 不应重复拼接全局规则提醒", req.contextSummary.contains("全局规则提醒"))
+        assertTrue("涡流对镇民杂耍艺人应显示为生效状态", alert.contains("涡流全局生效") && !alert.lines().first { it.contains("涡流") }.startsWith("[未生效]"))
+        assertTrue("双子对峙在夜间给信息时应标为未生效", alert.lines().any { it.contains("镜像双子对峙") && it.startsWith("[未生效]") })
+        assertTrue("杂耍艺人判定参考应包含首日公开猜测原文", req.contextSummary.contains("1号发动【杂耍艺人】公开猜测：2号是【钟表匠】、5号是【诺-达鲺】"))
+        assertTrue("杂耍艺人判定参考应包含逐条核对", req.contextSummary.contains("2号猜【钟表匠】→✓命中") && req.contextSummary.contains("5号猜【诺-达鲺】→✗实际【涡流】"))
+        assertTrue("杂耍艺人给出建议信息应包含猜测原文", req.suggestedInfo.contains("2号=钟表匠") && req.suggestedInfo.contains("5号=诺-达鲺"))
+    }
 }
