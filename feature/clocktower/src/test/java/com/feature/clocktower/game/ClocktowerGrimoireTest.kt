@@ -1128,4 +1128,34 @@ class ClocktowerGrimoireTest {
         assertFalse("条件句“如果我是水手”不应误判为自称水手", convText.contains("自称【水手"))
         assertTrue("应统计镇民与外来者宣称人数及8人标准对照", convText.contains("镇民 3 人、外来者 1 人") && convText.contains("8人默认基准为 5 镇民 / 1 外来者"))
     }
+
+    @Test
+    fun `系统提示词包含剧本全角色规则表且为善良双子说明纯机制绑定与夜间信息可自主公开`() {
+        val players = listOf(
+            ClocktowerPlayer(1, "f1", "1号", trueRole = ClocktowerRole.MATHEMATICIAN),
+            ClocktowerPlayer(2, "f2", "2号", trueRole = ClocktowerRole.FLOWERGIRL),
+            ClocktowerPlayer(3, "f3", "3号", trueRole = ClocktowerRole.VORTEX),
+            ClocktowerPlayer(4, "f4", "4号", trueRole = ClocktowerRole.SAGE),
+            ClocktowerPlayer(5, "f5", "5号", trueRole = ClocktowerRole.CLOCKMAKER),
+            ClocktowerPlayer(6, "f6", "6号", trueRole = ClocktowerRole.EVIL_TWIN),
+        )
+        val game = ClocktowerGame(
+            day = 1,
+            phase = ClocktowerPhase.DAY_PUBLIC,
+            players = players,
+            script = ClocktowerScript.SECTS_AND_VIOLETS,
+            evilTwinSeat = 6,
+            goodTwinSeat = 5,
+            storyHints = mapOf(5 to listOf("【首夜·镜像双子】6 号是你的邪恶双子")),
+        )
+
+        val seat5Prompt = ClocktowerPrompt.buildSystemPrompt(game, seat = 5)
+        assertTrue("全角色表应包含镜像双子的客观技能说明", seat5Prompt.contains("镜像双子(Evil Twin)：${ClocktowerRole.EVIL_TWIN.abilitySummary}"))
+        assertTrue("善良双子应明确得知原角色与双子绑定关系不冲突", seat5Prompt.contains("【镜像双子绑定状态】") && seat5Prompt.contains("你的原角色（【钟表匠】）与自身技能保持不变"))
+        assertTrue("夜间信息标题应明确是否公开由玩家自主决定", seat5Prompt.contains("是否公开由你自主决定"))
+
+        val seat1Prompt = ClocktowerPrompt.buildSystemPrompt(game, seat = 1)
+        assertTrue("非双子玩家同样能看到剧本全角色规则表", seat1Prompt.contains("镜像双子(Evil Twin)：${ClocktowerRole.EVIL_TWIN.abilitySummary}"))
+        assertFalse("非双子玩家不得泄漏镜像双子绑定身份提示", seat1Prompt.contains("【镜像双子绑定状态】"))
+    }
 }

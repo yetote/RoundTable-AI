@@ -23,10 +23,6 @@ object ClocktowerPrompt {
         // 注意：酒鬼玩家在系统提示词中绝对不能得知自己是酒鬼，只能看到 apparentRole
         val role = me.apparentRole
         val scriptRoles = ClocktowerSetupRules.rolesFor(game.script)
-        val towns = scriptRoles.filter { it.team == ClocktowerTeam.TOWNSFOLK }.joinToString("、") { "${it.zhName}(${it.enName})" }
-        val outsiders = scriptRoles.filter { it.team == ClocktowerTeam.OUTSIDER }.joinToString("、") { "${it.zhName}(${it.enName})" }
-        val minions = scriptRoles.filter { it.team == ClocktowerTeam.MINION }.joinToString("、") { "${it.zhName}(${it.enName})" }
-        val demons = scriptRoles.filter { it.team == ClocktowerTeam.DEMON }.joinToString("、") { "${it.zhName}(${it.enName})" }
         val teammates = if (me.isEvil && me.effectiveRole != ClocktowerRole.GOON) {
             game.players.filter { it.isEvil && it.seat != seat }
         } else {
@@ -64,9 +60,15 @@ object ClocktowerPrompt {
                 appendLine("- 你需要避免：触发邪恶方即时获胜条件（如处决【圣徒】、处决善良【镜像双子】、在【涡流】在场时白天无人被处决），或让存活玩家降至 ≤2 人。")
             }
             appendLine()
-            appendLine("【本局剧本身份池（《${game.script.zhName}》共 ${scriptRoles.size} 角色参考）】")
-            appendLine("镇民：$towns。")
-            appendLine("外来者：$outsiders；爪牙：$minions；恶魔：$demons。")
+            fun formatRoleAbilities(team: ClocktowerTeam): String =
+                scriptRoles.filter { it.team == team }
+                    .joinToString("；") { "${it.zhName}(${it.enName})：${it.abilitySummary}" }
+
+            appendLine("【本局剧本公开角色表（《${game.script.zhName}》共 ${scriptRoles.size} 角色规则）】")
+            appendLine("- 镇民：${formatRoleAbilities(ClocktowerTeam.TOWNSFOLK)}")
+            appendLine("- 外来者：${formatRoleAbilities(ClocktowerTeam.OUTSIDER)}")
+            appendLine("- 爪牙：${formatRoleAbilities(ClocktowerTeam.MINION)}")
+            appendLine("- 恶魔：${formatRoleAbilities(ClocktowerTeam.DEMON)}")
             appendLine()
             if (game.players.size in ClocktowerSetupRules.MIN_PLAYERS..ClocktowerSetupRules.MAX_PLAYERS) {
                 val playerCount = game.players.size
@@ -107,6 +109,9 @@ object ClocktowerPrompt {
             if (role == ClocktowerRole.MUTANT) {
                 appendLine("- 【疯狂提醒】你是【畸形秀演员】，请伪装成镇民并避免公开「疯狂」声称自己是外来者，否则说书人随时可能将你当场处决。")
             }
+            if (game.goodTwinSeat == seat && game.evilTwinSeat != null) {
+                appendLine("- 【镜像双子绑定状态】你的原角色（【${role.zhName}】）与自身技能保持不变，同时你作为被【镜像双子】能力绑定的善良对立面（并非单独角色牌）；只要你与邪恶双子均存活，善良方无法通过消灭恶魔获胜，且若你被处决则邪恶阵营立即获胜。")
+            }
 
             if (me.isEvil && me.effectiveRole != ClocktowerRole.GOON) {
                 appendLine()
@@ -125,7 +130,7 @@ object ClocktowerPrompt {
             if (hints.isNotEmpty()) {
                 val retainedHints = if (hints.size <= 10) hints else (hints.take(2) + hints.takeLast(8)).distinct()
                 appendLine()
-                appendLine("【说书人给你的专属密信（仅你自己知晓）】")
+                appendLine("【说书人向你单独传达的夜间信息（初始仅你本人可见，是否公开由你自主决定）】")
                 retainedHints.forEach { appendLine("- $it") }
             }
 
