@@ -3788,4 +3788,119 @@ class ClocktowerDirectorTest {
         assertTrue("2号应收到私密 transcript 通知", finalTable.transcript.any { it.seat == 2 && it.kind == ClocktowerMsgKind.NIGHT_SECRET && it.text.contains("理发师") })
         assertTrue("4号应收到私密 transcript 通知", finalTable.transcript.any { it.seat == 4 && it.kind == ClocktowerMsgKind.NIGHT_SECRET && it.text.contains("理发师") })
     }
+
+    @Test
+    fun `博学者在私聊阶段即获知情报_艺术家与造谣者在公聊前完成提问并可于公聊讨论`() = runBlocking {
+        val players = listOf(
+            ClocktowerRole.SAVANT,
+            ClocktowerRole.ARTIST,
+            ClocktowerRole.GOSSIP,
+            ClocktowerRole.JUGGLER,
+            ClocktowerRole.VORTEX,
+        ).mapIndexed { idx, role ->
+            ClocktowerPlayer(idx + 1, "p${idx + 1}", "P${idx + 1}", trueRole = role, effectiveRole = role, apparentRole = role)
+        }
+        var artistSawAnswerInPublicSpeech = false
+        var savantSawInfoInWhisper = false
+        val agents = players.associate { p ->
+            p.seat to ClocktowerSeatAgent(
+                p.friendId, "mock", false,
+                object : IAI {
+                    override var brandName = "AI"
+                    override var company = "AI"
+                    override var modelSet = mutableSetOf<String>()
+                    override val supportsJsonMode = true
+                    override suspend fun requestModel() = Unit
+                    @Suppress("DEPRECATION")
+                    override suspend fun chat(message: String, model: String) = ""
+                    override suspend fun chat(
+                        messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                        enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+                    ): String {
+                        val sys = systemPrompt.orEmpty()
+                        val user = messages.lastOrNull()?.content.orEmpty()
+                        if (p.seat == 1 && user.contains("私聊") && sys.contains("博学者")) {
+                            savantSawInfoInWhisper = true
+                        }
+                        if (p.seat == 2 && user.contains("自由公开发言") && (sys.contains("艺术家问答") || user.contains("艺术家问答"))) {
+                            artistSawAnswerInPublicSpeech = true
+                        }
+                        if (!jsonMode && !sys.contains("【输出要求】")) {
+                            return when {
+                                user.contains("造谣者") -> "我造谣5号是涡流"
+                                user.contains("艺术家") -> "恶魔在5号吗？"
+                                else -> "${p.seat}号发言。"
+                            }
+                        }
+                        val actionPart = sys.substringAfterLast("行动说明：", "")
+                        return when {
+                            user.contains("杂耍艺人") -> """{"guesses":[{"target":5,"role":"涡流"}],"reason":"猜5"}"""
+                            sys.contains("target 可填 null") -> """{"target":null,"reason":"略"}"""
+                            else -> """{"accept":false,"reason":"略"}"""
+                        }
+                    }
+                    override fun chatStream(
+                        messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                        enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+                    ): Flow<ChatDelta> = flow { emit(ChatDelta(content = chat(messages, model, systemPrompt, enableThinking, jsonMode, webSearch))) }
+                },
+            )
+        }
+        val stAi = object : IAI {
+            override var brandName = "ST"
+            override var company = "ST"
+            override var modelSet = mutableSetOf<String>()
+            override suspend fun requestModel() = Unit
+            @Suppress("DEPRECATION")
+            override suspend fun chat(message: String, model: String) = ""
+            override suspend fun chat(
+                messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+            ): String = messages.lastOrNull()?.content.orEmpty()
+        }
+        val game = ClocktowerGame(
+            day = 1,
+            phase = ClocktowerPhase.DAY_WHISPER,
+            players = players,
+            script = ClocktowerScript.SECTS_AND_VIOLETS,
+            humanStoryteller = true,
+        )
+        var snapshotAtNomination: ClocktowerTable? = null
+        val job = launch {
+            ClocktowerDirector(
+                agents = agents,
+                random = Random(2),
+                pacing = TablePacing(TableTurnLimit.FAST),
+                storytellerAi = stAi,
+                streamIntervalMs = 0L,
+                duskPauseMs = 0L,
+                whisperMaxRounds = 1,
+            ).play(ClocktowerTable(game = game)) { updated ->
+                if (updated.game.phase == ClocktowerPhase.DAY_NOMINATION) {
+                    snapshotAtNomination = updated
+                    throw CancellationException("stop at nomination")
+                }
+            }
+        }
+        try {
+            job.join()
+        } catch (_: CancellationException) {
+        }
+
+        val t = snapshotAtNomination!!
+        val transcript = t.transcript
+        val savantIdx = transcript.indexOfFirst { it.seat == 1 && it.kind == ClocktowerMsgKind.NIGHT_SECRET }
+        val gossipIdx = transcript.indexOfFirst { it.kind == ClocktowerMsgKind.STORYTELLER && it.text.contains("造谣者") }
+        val artistIdx = transcript.indexOfFirst { it.seat == 2 && it.kind == ClocktowerMsgKind.NIGHT_SECRET && it.text.contains("艺术家问答") }
+        val firstPublicSpeechIdx = transcript.indexOfFirst { it.kind == ClocktowerMsgKind.SPEECH && it.phase == ClocktowerPhase.DAY_PUBLIC }
+        val lastPublicSpeechIdx = transcript.indexOfLast { it.kind == ClocktowerMsgKind.SPEECH && it.phase == ClocktowerPhase.DAY_PUBLIC }
+        val jugglerIdx = transcript.indexOfFirst { it.kind == ClocktowerMsgKind.STORYTELLER && it.text.contains("杂耍艺人") }
+
+        assertTrue("博学者应在私聊阶段拿到当日情报", savantIdx >= 0 && transcript[savantIdx].phase == ClocktowerPhase.DAY_WHISPER)
+        assertTrue("博学者私聊时应已携带当日情报", savantSawInfoInWhisper)
+        assertEquals("全天只应向博学者发送一次当日情报", 1, transcript.count { it.seat == 1 && it.kind == ClocktowerMsgKind.NIGHT_SECRET })
+        assertTrue("造谣者与艺术家应在首条广场公聊之前完成", gossipIdx in 0 until firstPublicSpeechIdx && artistIdx in 0 until firstPublicSpeechIdx)
+        assertTrue("艺术家在公聊发言时应已看到说书人回答", artistSawAnswerInPublicSpeech)
+        assertTrue("杂耍艺人应在公聊结束之后公开猜测", jugglerIdx > lastPublicSpeechIdx)
+    }
 }

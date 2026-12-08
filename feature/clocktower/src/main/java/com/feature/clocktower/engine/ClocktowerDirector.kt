@@ -2261,12 +2261,45 @@ class ClocktowerDirector(
         return table
     }
 
+    private suspend fun deliverSavantDailyInfo(
+        initial: ClocktowerTable,
+        day: Int,
+    ): ClocktowerTable {
+        val savant = initial.game.alivePlayers.firstOrNull { it.apparentRole == ClocktowerRole.SAVANT }
+            ?: return initial
+        val alreadySentToday = initial.transcript.any {
+            it.day == day && !it.phase.isNight && it.seat == savant.seat && it.kind == ClocktowerMsgKind.NIGHT_SECRET
+        }
+        if (alreadySentToday) return initial
+        val suggested = initial.game.computeNightInfo(savant.seat, random = random)
+        if (suggested.isBlank()) return initial
+        onProgress(
+            ClocktowerProgress(
+                day = day,
+                phase = initial.game.phase,
+                step = 0,
+                total = initial.game.players.size,
+                seat = savant.seat,
+                note = "说书人向博学者传递情报",
+            ),
+        )
+        val info = resolveStorytellerDelivery(
+            initial, savant, roleTitleForStoryteller(savant), roleTeamForStoryteller(savant),
+            roleAbilityForStoryteller(savant), buildInfoRoleContext(initial.game, savant), suggested,
+        )
+        val updated = initial.copy(game = initial.game.appendStoryHint(savant.seat, info))
+            .appendSecret(savant.seat, info)
+        onTranscript(updated)
+        return updated
+    }
+
     private suspend fun runWhisperPhase(
         initial: ClocktowerTable,
         onUpdate: suspend (ClocktowerTable) -> Unit,
     ): ClocktowerTable {
-        var table = initial
-        val day = table.game.day
+        val day = initial.game.day
+        // 博学者每天白天早段从说书人获取一真一假两条情报，便于在随后的私聊与公聊中验证讨论
+        var table = deliverSavantDailyInfo(initial, day)
         val budgetMs = effectiveWhisperBudgetMs()
         val deadlineMs = System.currentTimeMillis() + budgetMs
         val maxRounds = (whisperMaxRounds ?: 8).coerceAtLeast(1)
@@ -2954,7 +2987,7 @@ class ClocktowerDirector(
     ): ClocktowerTable {
         var table = initial
         val day = table.game.day
-        val deadlineMs = System.currentTimeMillis() + effectivePublicBudgetMs()
+        var deadlineMs = System.currentTimeMillis() + effectivePublicBudgetMs()
         val spokenCounts = mutableMapOf<Int, Int>().apply {
             table.transcript
                 .filter { it.day == day && it.phase == ClocktowerPhase.DAY_PUBLIC && it.kind == ClocktowerMsgKind.SPEECH && it.seat != null }
@@ -3024,6 +3057,102 @@ class ClocktowerDirector(
 
         // 仅允许主动“敲钟进提名”立即中止；计时器到期前先确保所有座位完成首轮基本公聊，不让慢速座位全程哑火
         runPhaseInterruptible(deadlineMs = null) {
+            if (!table.game.dayPublicDiscussionDone && !table.game.isFinished) {
+                // 若直接进入公聊阶段（如跳过私聊的恢复或测试场景），先补发博学者当日情报
+                table = deliverSavantDailyInfo(table, day)
+
+                val totalSeats = table.game.players.size
+                // 造谣者与艺术家在广场公聊开始前完成当日行动，以便随后的公聊充分围绕情报与造谣展开讨论
+                if (!table.game.isFinished && table.game.gossipSpeakerSeatToday == null && "gossip" !in table.game.dayPublicCompletedActions) {
+                    table.game.alivePlayers.firstOrNull { it.apparentRole == ClocktowerRole.GOSSIP }?.let { gossip ->
+                        onProgress(
+                            ClocktowerProgress(
+                                day = day,
+                                phase = ClocktowerPhase.DAY_PUBLIC,
+                                step = 0,
+                                total = totalSeats,
+                                seat = gossip.seat,
+                                note = "造谣者公开造谣",
+                            ),
+                        )
+                        val reply = askFreeText(
+                            table, gossip.seat, isWhisper = false,
+                            prompt = "白天【造谣者】若要在今天公聊前公开造谣一句陈述（如：某人是恶魔/某两位玩家同阵营等，所言属实则今晚有一名玩家死亡），请直接说出你的造谣一句话（15–45字）；不造谣请只回复「跳过」。",
+                            humanRequest = ClocktowerHumanRequest.PublicSpeech(
+                                seat = gossip.seat,
+                                day = day,
+                                phase = ClocktowerPhase.DAY_PUBLIC,
+                                promptHint = "造谣者：发表今天的一句造谣陈述（或填 跳过）",
+                            ),
+                        )
+                        val stmt = reply.text.trim()
+                        val nextActions = table.game.dayPublicCompletedActions + "gossip"
+                        table = if (stmt.isNotBlank() && stmt != "跳过" && !stmt.startsWith("我先过") && !stmt.startsWith("我这轮先听")) {
+                            table.copy(
+                                game = table.game.copy(
+                                    gossipStatementToday = stmt,
+                                    gossipSpeakerSeatToday = gossip.seat,
+                                    dayPublicCompletedActions = nextActions,
+                                ),
+                            ).appendStoryteller("${gossip.seat}号发动【造谣者】公开造谣：「$stmt」")
+                        } else {
+                            table.copy(game = table.game.copy(dayPublicCompletedActions = nextActions))
+                        }
+                        onTranscript(table)
+                    }
+                }
+                if (!table.game.isFinished && "artist" !in table.game.dayPublicCompletedActions) {
+                    table.game.alivePlayers.firstOrNull { it.apparentRole == ClocktowerRole.ARTIST && !it.abilityUsed }?.let { artist ->
+                        onProgress(
+                            ClocktowerProgress(
+                                day = day,
+                                phase = ClocktowerPhase.DAY_PUBLIC,
+                                step = 0,
+                                total = totalSeats,
+                                seat = artist.seat,
+                                note = "艺术家向说书人提问",
+                            ),
+                        )
+                        val qReply = askFreeText(
+                            table, artist.seat, isWhisper = false,
+                            prompt = "白天【艺术家】（每局限一次）请在公聊讨论前决定今天是否私下向说书人提出一个能用「是」或「否」回答的是非问题，请直接写出问题（15–50字）；若暂不使用请只回复「跳过」。",
+                            humanRequest = ClocktowerHumanRequest.PublicSpeech(
+                                seat = artist.seat,
+                                day = day,
+                                phase = ClocktowerPhase.DAY_PUBLIC,
+                                promptHint = "艺术家：输入私下向说书人提的是非问题（或填 跳过）",
+                            ),
+                        )
+                        val question = qReply.text.trim()
+                        val nextActions = table.game.dayPublicCompletedActions + "artist"
+                        table = if (question.isNotBlank() && question != "跳过" && !question.startsWith("我先过") && !question.startsWith("我这轮先听")) {
+                            val g = table.game.copy(
+                                players = table.game.players.map { if (it.seat == artist.seat) it.copy(abilityUsed = true) else it },
+                                dayPublicCompletedActions = nextActions,
+                            )
+                            val vortox = g.hasActiveVortox()
+                            val sober = g.isSoberAndHealthy(artist.seat) && !vortox
+                            val suggested = "【第 $day 天·艺术家问答】针对你的问题「$question」，说书人回答：是。"
+                            val finalMsg = resolveStorytellerDelivery(
+                                table = table.copy(game = g),
+                                target = artist,
+                                roleTitle = roleTitleForStoryteller(artist),
+                                teamLabel = roleTeamForStoryteller(artist),
+                                abilitySummary = roleAbilityForStoryteller(artist),
+                                contextSummary = "艺术家私下提问：「$question」（艺术家当前${if (sober) "清醒健康，请如实答「是/否」" else "已醉毒或受涡流影响，可给出误导回答"}）\n${describeGrimoireOverview(g)}",
+                                suggestedInfo = suggested,
+                            )
+                            table.copy(game = g.appendStoryHint(artist.seat, finalMsg))
+                                .appendSecret(artist.seat, finalMsg, qReply.reasoning, qReply.usage)
+                        } else {
+                            table.copy(game = table.game.copy(dayPublicCompletedActions = nextActions))
+                        }
+                        onTranscript(table)
+                    }
+                }
+            }
+
+            deadlineMs = System.currentTimeMillis() + effectivePublicBudgetMs()
             val phaseStartEpoch = controls?.advanceEpoch?.value
             // 1. 广场自由抢麦与点名回击循环（存活与已死亡玩家均可发言）
             val hasHuman = table.game.players.any { it.isHuman }
@@ -3154,52 +3283,7 @@ class ClocktowerDirector(
                 onTranscript(table)
             }
 
-            // 2. 剧本白天特殊行动（博学者每日情报 / 造谣者造谣 / 杂耍艺人首日猜身份 / 艺术家一次性提问 / 猎手开枪 / 说书人疯狂处决裁定）
-            table.game.alivePlayers.firstOrNull { it.apparentRole == ClocktowerRole.SAVANT }?.let { savant ->
-                val alreadySentToday = table.transcript.any {
-                    it.day == day && it.phase == ClocktowerPhase.DAY_PUBLIC && it.seat == savant.seat && it.kind == ClocktowerMsgKind.NIGHT_SECRET
-                }
-                if (!alreadySentToday) {
-                    val suggested = table.game.computeNightInfo(savant.seat, random = random)
-                    if (suggested.isNotBlank()) {
-                        val info = resolveStorytellerDelivery(
-                            table, savant, roleTitleForStoryteller(savant), roleTeamForStoryteller(savant),
-                            roleAbilityForStoryteller(savant), buildInfoRoleContext(table.game, savant), suggested,
-                        )
-                        table = table.copy(game = table.game.appendStoryHint(savant.seat, info))
-                            .appendSecret(savant.seat, info)
-                        onTranscript(table)
-                    }
-                }
-            }
-            if (!table.game.isFinished && table.game.gossipSpeakerSeatToday == null && "gossip" !in table.game.dayPublicCompletedActions) {
-                table.game.alivePlayers.firstOrNull { it.apparentRole == ClocktowerRole.GOSSIP }?.let { gossip ->
-                    val reply = askFreeText(
-                        table, gossip.seat, isWhisper = false,
-                        prompt = "白天【造谣者】若要在今天公开造谣一句陈述（如：某人是恶魔/某两位玩家同阵营等，所言属实则今晚有一名玩家死亡），请直接说出你的造谣一句话（15–45字）；不造谣请只回复「跳过」。",
-                        humanRequest = ClocktowerHumanRequest.PublicSpeech(
-                            seat = gossip.seat,
-                            day = day,
-                            phase = ClocktowerPhase.DAY_PUBLIC,
-                            promptHint = "造谣者：发表今天的一句造谣陈述（或填 跳过）",
-                        ),
-                    )
-                    val stmt = reply.text.trim()
-                    val nextActions = table.game.dayPublicCompletedActions + "gossip"
-                    table = if (stmt.isNotBlank() && stmt != "跳过" && !stmt.startsWith("我先过") && !stmt.startsWith("我这轮先听")) {
-                        table.copy(
-                            game = table.game.copy(
-                                gossipStatementToday = stmt,
-                                gossipSpeakerSeatToday = gossip.seat,
-                                dayPublicCompletedActions = nextActions,
-                            ),
-                        ).appendStoryteller("${gossip.seat}号发动【造谣者】公开造谣：「$stmt」")
-                    } else {
-                        table.copy(game = table.game.copy(dayPublicCompletedActions = nextActions))
-                    }
-                    onTranscript(table)
-                }
-            }
+            // 2. 剧本公聊后特殊行动（杂耍艺人首日听完宣称后猜身份 / 猎手开枪 / 说书人疯狂处决裁定）
             if (day == 1 && !table.game.isFinished && "juggler" !in table.game.dayPublicCompletedActions) {
                 table.game.alivePlayers.firstOrNull { it.apparentRole == ClocktowerRole.JUGGLER && !it.abilityUsed }?.let { juggler ->
                     val candidates = table.game.players.map { it.seat }
@@ -3226,45 +3310,6 @@ class ClocktowerDirector(
                                 dayPublicCompletedActions = nextActions,
                             ),
                         ).appendStoryteller("${juggler.seat}号发动【杂耍艺人】公开猜测：$summary。")
-                    } else {
-                        table.copy(game = table.game.copy(dayPublicCompletedActions = nextActions))
-                    }
-                    onTranscript(table)
-                }
-            }
-            if (!table.game.isFinished && "artist" !in table.game.dayPublicCompletedActions) {
-                table.game.alivePlayers.firstOrNull { it.apparentRole == ClocktowerRole.ARTIST && !it.abilityUsed }?.let { artist ->
-                    val qReply = askFreeText(
-                        table, artist.seat, isWhisper = false,
-                        prompt = "白天【艺术家】（每局限一次）若你今天要私下向说书人提出一个能用「是」或「否」回答的是非问题，请直接写出问题（15–50字）；若暂不使用请只回复「跳过」。",
-                        humanRequest = ClocktowerHumanRequest.PublicSpeech(
-                            seat = artist.seat,
-                            day = day,
-                            phase = ClocktowerPhase.DAY_PUBLIC,
-                            promptHint = "艺术家：输入私下向说书人提的是非问题（或填 跳过）",
-                        ),
-                    )
-                    val question = qReply.text.trim()
-                    val nextActions = table.game.dayPublicCompletedActions + "artist"
-                    table = if (question.isNotBlank() && question != "跳过" && !question.startsWith("我先过") && !question.startsWith("我这轮先听")) {
-                        val g = table.game.copy(
-                            players = table.game.players.map { if (it.seat == artist.seat) it.copy(abilityUsed = true) else it },
-                            dayPublicCompletedActions = nextActions,
-                        )
-                        val vortox = g.hasActiveVortox()
-                        val sober = g.isSoberAndHealthy(artist.seat) && !vortox
-                        val suggested = "【第 $day 天·艺术家问答】针对你的问题「$question」，说书人回答：是。"
-                        val finalMsg = resolveStorytellerDelivery(
-                            table = table.copy(game = g),
-                            target = artist,
-                            roleTitle = roleTitleForStoryteller(artist),
-                            teamLabel = roleTeamForStoryteller(artist),
-                            abilitySummary = roleAbilityForStoryteller(artist),
-                            contextSummary = "艺术家私下提问：「$question」（艺术家当前${if (sober) "清醒健康，请如实答「是/否」" else "已醉毒或受涡流影响，可给出误导回答"}）\n${describeGrimoireOverview(g)}",
-                            suggestedInfo = suggested,
-                        )
-                        table.copy(game = g.appendStoryHint(artist.seat, finalMsg))
-                            .appendSecret(artist.seat, finalMsg, qReply.reasoning, qReply.usage)
                     } else {
                         table.copy(game = table.game.copy(dayPublicCompletedActions = nextActions))
                     }
