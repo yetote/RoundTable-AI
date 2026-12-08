@@ -2859,7 +2859,7 @@ class ClocktowerDirectorTest {
         assertNotNull("人类说书人应收到博学者信息审核", savantReq)
         val alert = savantReq!!.alertBanner.orEmpty()
         assertTrue("应醒目提示醉酒状态与原因", alert.contains("醉酒") && !savantReq.isHealthyAndSober)
-        assertTrue("已醉酒博学者应标记涡流对本目标未生效", alert.lines().any { it.contains("涡流在场") && it.startsWith("[未生效]") })
+        assertTrue("已醉酒博学者应标记涡流对本目标不适用", alert.lines().any { it.contains("涡流在场") && it.startsWith("[不适用]") })
         assertTrue("博学者裁定应附带全场实态供说书人判断", savantReq.contextSummary.contains("全场实态"))
     }
 
@@ -4001,7 +4001,7 @@ class ClocktowerDirectorTest {
         val req = jugglerReq!!
         val alert = req.alertBanner.orEmpty()
         assertFalse("contextSummary 不应重复拼接全局规则提醒", req.contextSummary.contains("全局规则提醒"))
-        assertTrue("涡流对清醒镇民杂耍艺人应显示为生效状态", alert.contains("涡流全局生效") && !alert.lines().first { it.contains("涡流") }.startsWith("[未生效]"))
+        assertTrue("涡流对清醒镇民杂耍艺人应显示为生效状态", alert.contains("涡流全局生效") && !alert.lines().first { it.contains("涡流") }.startsWith("[未生效]") && !alert.lines().first { it.contains("涡流") }.startsWith("[不适用]"))
         assertFalse("非处决类给信息卡片不应把有效双子对峙误标为未生效", alert.contains("镜像双子"))
         assertTrue("杂耍艺人判定参考应包含首日公开猜测原文", req.contextSummary.contains("1号发动【杂耍艺人】公开猜测：2号是【钟表匠】、5号是【诺-达鲺】"))
         assertTrue("杂耍艺人判定参考应包含逐条核对", req.contextSummary.contains("2号猜【钟表匠】→✓命中") && req.contextSummary.contains("5号猜【诺-达鲺】→✗实际【涡流】"))

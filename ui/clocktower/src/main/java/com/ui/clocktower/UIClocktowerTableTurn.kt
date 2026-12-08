@@ -739,7 +739,7 @@ private fun StorytellerAlertBanner(
 ) {
     val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
     if (lines.isEmpty()) return
-    val activeLines = lines.filter { !it.startsWith("[未生效]") }
+    val activeLines = lines.filter { !it.startsWith("[未生效]") && !it.startsWith("[不适用]") }
     val primaryActive = activeLines.firstOrNull() ?: lines.first()
     val bannerColor = when {
         activeLines.isEmpty() -> if (night) Color(0xFF7D746B) else Color(0xFF8C847B)
@@ -760,22 +760,32 @@ private fun StorytellerAlertBanner(
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         lines.forEach { rawLine ->
+            val notApplicable = rawLine.startsWith("[不适用]")
             val inactive = rawLine.startsWith("[未生效]")
-            val displayText = rawLine.removePrefix("[未生效]").trim()
+            val muted = notApplicable || inactive
+            val badgeLabel = when {
+                notApplicable -> "不适用"
+                inactive -> "未生效"
+                else -> "生效"
+            }
+            val displayText = rawLine
+                .removePrefix("[不适用]")
+                .removePrefix("[未生效]")
+                .trim()
             Row(
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = if (inactive) "未生效" else "生效",
+                    text = badgeLabel,
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (inactive) inactiveTextColor else Color.White,
+                    color = if (muted) inactiveTextColor else Color.White,
                     modifier = Modifier
                         .padding(top = 1.dp)
                         .clip(RoundedCornerShape(4.dp))
                         .background(
-                            if (inactive) inactiveTextColor.copy(alpha = 0.14f)
+                            if (muted) inactiveTextColor.copy(alpha = 0.14f)
                             else bannerColor,
                         )
                         .padding(horizontal = 5.dp, vertical = 1.dp),
@@ -783,9 +793,9 @@ private fun StorytellerAlertBanner(
                 Text(
                     text = displayText,
                     fontSize = 11.8.sp,
-                    fontWeight = if (inactive) FontWeight.Normal else FontWeight.SemiBold,
-                    color = if (inactive) inactiveTextColor else activeTextColor,
-                    textDecoration = if (inactive) TextDecoration.LineThrough else TextDecoration.None,
+                    fontWeight = if (muted) FontWeight.Normal else FontWeight.SemiBold,
+                    color = if (muted) inactiveTextColor else activeTextColor,
+                    textDecoration = if (muted) TextDecoration.LineThrough else TextDecoration.None,
                     lineHeight = 16.sp,
                     modifier = Modifier.weight(1f),
                 )
