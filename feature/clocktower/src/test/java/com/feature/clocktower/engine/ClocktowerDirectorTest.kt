@@ -4007,4 +4007,95 @@ class ClocktowerDirectorTest {
         assertTrue("杂耍艺人判定参考应包含逐条核对", req.contextSummary.contains("2号猜【钟表匠】→✓命中") && req.contextSummary.contains("5号猜【诺-达鲺】→✗实际【涡流】"))
         assertTrue("杂耍艺人给出建议信息应包含猜测原文", req.suggestedInfo.contains("2号=钟表匠") && req.suggestedInfo.contains("5号=诺-达鲺"))
     }
+
+    @Test
+    fun `同一天超过3次提名时后续玩家与曾被提名玩家仍可继续发起提名`() = runBlocking {
+        val players = listOf(
+            ClocktowerPlayer(1, "f1", "P1", trueRole = ClocktowerRole.SAVANT),
+            ClocktowerPlayer(2, "f2", "P2", trueRole = ClocktowerRole.JUGGLER),
+            ClocktowerPlayer(3, "f3", "P3", trueRole = ClocktowerRole.KLUTZ),
+            ClocktowerPlayer(4, "f4", "P4", trueRole = ClocktowerRole.ORACLE),
+            ClocktowerPlayer(5, "f5", "P5", trueRole = ClocktowerRole.TOWN_CRIER),
+            ClocktowerPlayer(6, "f6", "P6", trueRole = ClocktowerRole.DREAMER),
+            ClocktowerPlayer(7, "f7", "P7", trueRole = ClocktowerRole.VORTEX),
+            ClocktowerPlayer(8, "f8", "P8", trueRole = ClocktowerRole.EVIL_TWIN),
+        )
+        val agents = players.associate { p ->
+            p.seat to ClocktowerSeatAgent(
+                p.friendId, "mock", false,
+                object : IAI {
+                    override var brandName = "AI"
+                    override var company = "AI"
+                    override var modelSet = mutableSetOf<String>()
+                    override val supportsJsonMode = true
+                    override suspend fun requestModel() = Unit
+                    @Suppress("DEPRECATION")
+                    override suspend fun chat(message: String, model: String) = ""
+                    override suspend fun chat(
+                        messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                        enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+                    ): String {
+                        val sys = systemPrompt.orEmpty()
+                        val actionPart = sys.substringAfterLast("行动说明：", "")
+                        if (!jsonMode && !sys.contains("【输出要求】")) return "${p.seat}号发言。"
+                        return when {
+                            actionPart.contains("提名阶段") -> when (p.seat) {
+                                1 -> """{"target":6,"reason":"查6"}"""
+                                2 -> """{"target":1,"reason":"查1"}"""
+                                3 -> """{"target":4,"reason":"查4"}"""
+                                4 -> """{"target":8,"reason":"4号曾被3号提名，反手提名8号"}"""
+                                else -> """{"target":null,"reason":"略"}"""
+                            }
+                            sys.contains("是否投出赞成处决票") -> {
+                                // 前三次提名均未过半（仅 1~2 票）；第4次（4号提名8号）全员投赞成过半上台
+                                val lastUser = messages.lastOrNull()?.content.orEmpty()
+                                val voteYes = lastUser.contains("提名了 8 号上处决台") || p.seat == 1 && lastUser.contains("提名了 6 号")
+                                """{"vote":$voteYes,"reason":"投票"}"""
+                            }
+                            else -> """{"target":null,"reason":"略"}"""
+                        }
+                    }
+                    override fun chatStream(
+                        messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                        enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+                    ): Flow<ChatDelta> = flow { emit(ChatDelta(content = "${p.seat}号发言。")) }
+                },
+            )
+        }
+        val initial = ClocktowerTable(
+            game = ClocktowerGame(
+                day = 1,
+                phase = ClocktowerPhase.DAY_NOMINATION,
+                players = players,
+                script = ClocktowerScript.SECTS_AND_VIOLETS,
+                evilTwinSeat = 8,
+                goodTwinSeat = 4,
+            ),
+        )
+        var atDuskOrLater: ClocktowerTable? = null
+        val job = launch {
+            ClocktowerDirector(
+                agents = agents,
+                random = Random(1),
+                pacing = TablePacing(TableTurnLimit.FAST),
+                streamIntervalMs = 0L,
+                duskPauseMs = 0L,
+            ).play(initial) { updated ->
+                if (updated.game.phase == ClocktowerPhase.OTHER_NIGHT || updated.game.isFinished) {
+                    atDuskOrLater = updated
+                    throw CancellationException("stop after day 1 dusk")
+                }
+            }
+        }
+        try {
+            job.join()
+        } catch (_: CancellationException) {
+        }
+
+        val endTable = atDuskOrLater!!
+        assertEquals("第1天应记录4次提名（不受3次硬上限截断）", 4, endTable.game.nominations.size)
+        assertTrue("曾被提名的4号应能继续作为提名者发起第4次提名", 4 in endTable.game.nominations.map { it.nominatorSeat })
+        assertFalse("第4次提名投出8号后，涡流不应在首日无处决直接获胜", endTable.game.isFinished)
+        assertFalse("8号邪恶双子应已被黄昏处决", endTable.game.player(8).alive)
+    }
 }

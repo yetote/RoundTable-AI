@@ -3550,7 +3550,6 @@ class ClocktowerDirector(
         }
         val day = table.game.day
         val totalAliveInitial = table.game.alivePlayers.size.coerceAtLeast(1)
-        var voteRounds = table.game.nominations.count { it.day == day && !it.virginTriggered }
         val nomPhaseEpoch = controls?.advanceEpoch?.value
         var endedByControl = false
 
@@ -3773,7 +3772,6 @@ class ClocktowerDirector(
                     .copy(phase = ClocktowerPhase.DAY_NOMINATION, activeVote = null),
             ).let { it.appendStoryteller(it.game.publicHistory.last()) }
             onTranscript(table)
-            voteRounds++
             if (table.game.isExecutionOutcomeLocked()) {
                 val lockSeat = table.game.onTheBlockSeat!!
                 val lockVotes = table.game.onTheBlockVotes
@@ -3795,7 +3793,8 @@ class ClocktowerDirector(
             .filter { it !in table.game.nominatorsToday }
 
         for ((idx, nominator) in aliveSeats.withIndex()) {
-            if (table.game.isFinished || table.game.executedToday || voteRounds >= 3 || table.game.isExecutionOutcomeLocked()) break
+            if (table.game.isFinished || table.game.executedToday || table.game.isExecutionOutcomeLocked()) break
+            if (!table.game.player(nominator).alive) continue
             if (controls != null && controls.advanceEpoch.value != nomPhaseEpoch) {
                 endedByControl = true
                 break
