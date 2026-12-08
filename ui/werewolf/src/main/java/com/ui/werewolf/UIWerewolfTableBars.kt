@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ui.common.pageInsetsTop
 import com.ui.common.theme.UIActionBrush
 import com.ui.common.theme.UIBlobBlue
 import com.ui.common.theme.UIFieldFill
@@ -338,8 +339,9 @@ internal fun TableTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (night) Color(0xB8120E0C) else Color(0xD4FAF6EE))
+            .background(if (night) Color(0x52120E0C) else Color(0x70FAF6EE))
             .uiHairlineBottom(if (night) NightStroke else DayStroke)
+            .pageInsetsTop()
             .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

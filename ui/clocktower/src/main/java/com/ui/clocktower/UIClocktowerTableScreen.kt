@@ -123,7 +123,6 @@ fun UIClocktowerTableScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .pageInsetsTop()
                 .imePadding(),
         ) {
             ClocktowerTopBar(

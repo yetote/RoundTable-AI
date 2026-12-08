@@ -186,10 +186,10 @@ fun UIWerewolfTableScreen(
     var pickKnightTarget by remember { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // 背景铺满整屏（含状态栏后面），内容再按安全区往里缩
+        // 背景铺满整屏（含状态栏后面），顶栏自身承接状态栏内边距以保证背景一体化
         TableBackdrop(dayness = dayness, darkTheme = appDark)
 
-        Column(modifier = Modifier.fillMaxSize().pageInsetsTop()) {
+        Column(modifier = Modifier.fillMaxSize()) {
             TableTopBar(
                 // 标题报「在哪一天」，副标题报「这一步走到哪」——同一件事只在一处说。
                 // 原来底下还有一条状态条也写着「第 N 天 · 某阶段 · 等 N 号」，

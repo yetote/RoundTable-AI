@@ -1,6 +1,5 @@
 package com.ui.common.theme
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,7 +37,6 @@ fun UITopBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(UIGlassBar.copy(alpha = 0.78f))
             .uiHairlineBottom()
             .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
