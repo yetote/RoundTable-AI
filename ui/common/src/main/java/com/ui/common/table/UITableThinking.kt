@@ -31,7 +31,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -196,48 +195,6 @@ internal fun buildTableThinkingBalloonPath(
     path.quadraticTo(0f, height, 0f, height - r)
     path.lineTo(0f, r)
     path.quadraticTo(0f, 0f, r, 0f)
-    path.close()
-    return path
-}
-
-internal fun buildPointerTipAccentPath(
-    width: Float,
-    height: Float,
-    cornerRadius: Float,
-    placeBelow: Boolean,
-    tailBaseLocalX: Float,
-    tailTipLocalX: Float,
-    tailHalfWidth: Float,
-    tailReach: Float,
-): Path {
-    val path = Path()
-    if (width <= 4f || height <= 4f) return path
-    val g = computeTailGeometry(
-        width = width,
-        height = height,
-        cornerRadius = cornerRadius,
-        placeBelow = placeBelow,
-        tailBaseLocalX = tailBaseLocalX,
-        tailTipLocalX = tailTipLocalX,
-        tailHalfWidth = tailHalfWidth,
-        tailReach = tailReach,
-    )
-    // 用 de Casteljau 细分严格贴合外轮廓的左右二阶贝塞尔后段，消除直线三角压边造成的尖端重影
-    val s = 0.58f
-    val oneMinusS = 1f - s
-    fun quadSplitX(baseX: Float, ctrlX: Float): Float =
-        oneMinusS * oneMinusS * baseX + 2f * oneMinusS * s * ctrlX + s * s * g.tipX
-
-    val leftSplitX = quadSplitX(g.tailLeftX, g.ctrlLeftX)
-    val rightSplitX = quadSplitX(g.tailRightX, g.ctrlRightX)
-    val splitY = oneMinusS * oneMinusS * g.baseY + 2f * oneMinusS * s * g.ctrlY + s * s * g.tipY
-    val subCtrlLeftX = oneMinusS * g.ctrlLeftX + s * g.tipX
-    val subCtrlRightX = oneMinusS * g.ctrlRightX + s * g.tipX
-    val subCtrlY = oneMinusS * g.ctrlY + s * g.tipY
-
-    path.moveTo(leftSplitX, splitY)
-    path.quadraticTo(subCtrlLeftX, subCtrlY, g.tipX, g.tipY)
-    path.quadraticTo(subCtrlRightX, subCtrlY, rightSplitX, splitY)
     path.close()
     return path
 }
@@ -412,16 +369,6 @@ fun UITableThinkingBubble(
                         tailHalfWidth = tailHalfPx,
                         tailReach = tailReachPx,
                     )
-                    val tipAccentPath = buildPointerTipAccentPath(
-                        width = size.width,
-                        height = size.height,
-                        cornerRadius = cornerRadiusPx,
-                        placeBelow = layout.placeBelow,
-                        tailBaseLocalX = layout.tailBaseLocalX,
-                        tailTipLocalX = layout.tailTipLocalX,
-                        tailHalfWidth = tailHalfPx,
-                        tailReach = tailReachPx,
-                    )
                     val shadowColor = if (night) Color(0x52000000) else Color(0x22C84B2A)
                     translate(left = 0f, top = 3.dp.toPx()) {
                         drawPath(path = balloonPath, color = shadowColor)
@@ -430,9 +377,6 @@ fun UITableThinkingBubble(
                         drawPath(path = balloonPath, color = shadowColor.copy(alpha = shadowColor.alpha * 0.55f))
                     }
                     drawPath(path = balloonPath, color = fill)
-                    clipPath(balloonPath) {
-                        drawPath(path = tipAccentPath, color = accent.copy(alpha = if (night) 0.92f else 0.85f))
-                    }
                     drawPath(
                         path = balloonPath,
                         color = border,
