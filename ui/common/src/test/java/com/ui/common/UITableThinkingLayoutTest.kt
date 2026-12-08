@@ -68,6 +68,53 @@ class UITableThinkingLayoutTest {
     }
 
     @Test
+    fun `思考气泡尖角指向头像右上或左上角而非正中间`() {
+        // 左侧席位（包括偏内侧的私聊席位）：尖角落在头像水平中心右侧（右上部分）
+        val innerLeft = computeTableThinkingBubbleLayout(
+            anchorX = 240f,
+            anchorY = 720f,
+            screenWidthPx = 1080f,
+            bubbleWidthPx = 408f,
+            bubbleHeightPx = 216f,
+            minTopPx = 208f,
+            aboveGapPx = 56f,
+            belowGapPx = 72f,
+            cornerRadiusPx = 28f,
+            tailHalfPx = 18f,
+            marginPx = 16f,
+            avatarCornerOffsetPx = 29f,
+        )
+        val innerLeftTipScreenX = innerLeft.bubbleLeft + innerLeft.tailTipLocalX
+        assertTrue(
+            "左侧席位尖角应指向头像右上侧而非正中心: anchorX=240 tipX=$innerLeftTipScreenX",
+            innerLeftTipScreenX > 240f + 20f,
+        )
+        assertTrue(innerLeft.tailTipLocalX < innerLeft.tailBaseLocalX)
+
+        // 右侧席位（包括偏内侧的私聊席位）：尖角落在头像水平中心左侧（左上部分）
+        val innerRight = computeTableThinkingBubbleLayout(
+            anchorX = 840f,
+            anchorY = 720f,
+            screenWidthPx = 1080f,
+            bubbleWidthPx = 408f,
+            bubbleHeightPx = 216f,
+            minTopPx = 208f,
+            aboveGapPx = 56f,
+            belowGapPx = 72f,
+            cornerRadiusPx = 28f,
+            tailHalfPx = 18f,
+            marginPx = 16f,
+            avatarCornerOffsetPx = 29f,
+        )
+        val innerRightTipScreenX = innerRight.bubbleLeft + innerRight.tailTipLocalX
+        assertTrue(
+            "右侧席位尖角应指向头像左上侧而非正中心: anchorX=840 tipX=$innerRightTipScreenX",
+            innerRightTipScreenX < 840f - 20f,
+        )
+        assertTrue(innerRight.tailTipLocalX > innerRight.tailBaseLocalX)
+    }
+
+    @Test
     fun `取尾算法保留最后思考内容`() {
         val lines = UITableThinkingTail.lines("第一句铺垫。\n第二句推理正在不断追加直到最后一句结论。")
         assertTrue(lines.isNotEmpty())

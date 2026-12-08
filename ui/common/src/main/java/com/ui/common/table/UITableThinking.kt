@@ -67,6 +67,7 @@ internal fun computeTableThinkingBubbleLayout(
     cornerRadiusPx: Float,
     tailHalfPx: Float,
     marginPx: Float,
+    avatarCornerOffsetPx: Float = tailHalfPx * 1.6f,
 ): TableThinkingBubbleLayout {
     val onLeft = anchorX < screenWidthPx / 2f
     val placeBelow = (anchorY - bubbleHeightPx - aboveGapPx) < minTopPx
@@ -84,10 +85,14 @@ internal fun computeTableThinkingBubbleLayout(
     val basePad = cornerRadiusPx + tailHalfPx + marginPx * 0.5f
     val minBaseX = basePad.coerceAtMost(bubbleWidthPx * 0.5f)
     val maxBaseX = (bubbleWidthPx - basePad).coerceAtLeast(minBaseX)
-    val localAnchorX = anchorX - bubbleLeft
-    val tailBaseLocalX = localAnchorX.coerceIn(minBaseX, maxBaseX)
-    val maxSkew = tailHalfPx * 1.35f
-    val tailTipLocalX = localAnchorX.coerceIn(
+    // 尖角不再笔直指向头像正中心，而是顺着气泡所在侧偏到头像右上角（左侧席位）或左上角（右侧席位）
+    val targetAnchorX = if (onLeft) anchorX + avatarCornerOffsetPx else anchorX - avatarCornerOffsetPx
+    val localTargetX = targetAnchorX - bubbleLeft
+    val slantLead = tailHalfPx * 0.9f
+    val tailBaseLocalX = (if (onLeft) localTargetX + slantLead else localTargetX - slantLead)
+        .coerceIn(minBaseX, maxBaseX)
+    val maxSkew = tailHalfPx * 1.6f
+    val tailTipLocalX = localTargetX.coerceIn(
         (tailBaseLocalX - maxSkew).coerceAtLeast(4f),
         (tailBaseLocalX + maxSkew).coerceAtMost(bubbleWidthPx - 4f),
     )
@@ -384,11 +389,12 @@ fun UITableThinkingBubble(
             bubbleWidthPx = bubbleWidthPx,
             bubbleHeightPx = bubbleHeightPx,
             minTopPx = with(density) { UITABLE_MIN_BUBBLE_TOP.toPx() },
-            aboveGapPx = with(density) { 30.dp.toPx() },
+            aboveGapPx = with(density) { 28.dp.toPx() },
             belowGapPx = with(density) { 36.dp.toPx() },
             cornerRadiusPx = cornerRadiusPx,
             tailHalfPx = tailHalfPx,
             marginPx = with(density) { 8.dp.toPx() },
+            avatarCornerOffsetPx = with(density) { 14.5.dp.toPx() },
         )
 
         Box(
