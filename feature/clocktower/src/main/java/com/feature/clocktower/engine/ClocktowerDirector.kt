@@ -796,7 +796,7 @@ class ClocktowerDirector(
                 }
             }
 
-            // 修补匠意外死亡（说书人在场时由说书人裁定，否则保留 12% 夜间随机触发）
+        // 修补匠意外死亡（说书人在场时由说书人裁定，否则保留 12% 夜间随机触发）
             if (!table.game.isFinished) {
                 table.game.alivePlayers.firstOrNull {
                     it.effectiveRole == ClocktowerRole.TINKER &&
@@ -804,15 +804,23 @@ class ClocktowerDirector(
                 }?.let { tinker ->
                     val doneKey = "other_tinker_${tinker.seat}"
                     val shouldKill = if (table.game.humanStoryteller && storytellerAi != null) {
+                        val tinkerSober = table.game.isSoberAndHealthy(tinker.seat)
+                        val dpReasons = describeDrunkOrPoisonReasons(table.game, tinker)
+                        val tinkerAlert = if (!tinkerSober) {
+                            "☠️【能力失效警告】修补匠 ${tinker.seat}号 当前处于【${dpReasons.joinToString("/").ifBlank { "醉毒" }}】状态！能力已失效不能因修补匠能力死亡，请点跳过！"
+                        } else null
                         val picked = resolveStorytellerSeatPick(
                             table = table,
                             title = "【修补匠】第 $day 夜裁定",
-                            subtitle = "修补匠 ${tinker.seat}号「${tinker.name}」存活中。点击该玩家使其今晚意外死亡；点跳过则安全度过。",
+                            subtitle = "修补匠 ${tinker.seat}号「${tinker.name}」存活中（${if (tinkerSober) "清醒健康" else "已醉酒/中毒"}）。点击该玩家使其今晚意外死亡；点跳过则安全度过。",
                             validTargets = listOf(tinker.seat),
                             allowPass = true,
                             referenceSeat = tinker.seat,
+                            alertBanner = tinkerAlert,
+                            subjects = listOf(tinker),
+                            scope = StorytellerAlertScope.NIGHT_KILL,
                         )
-                        picked == tinker.seat
+                        picked == tinker.seat && tinkerSober
                     } else {
                         random.nextFloat() < 0.12f
                     }
@@ -862,6 +870,8 @@ class ClocktowerDirector(
                         allowPass = true,
                         referenceSeat = gossipSeat ?: aliveTargets.first(),
                         alertBanner = gossipAlert,
+                        subjects = listOfNotNull(gossipActor),
+                        scope = StorytellerAlertScope.NIGHT_KILL,
                     )
                 } else {
                     null
@@ -1112,6 +1122,8 @@ class ClocktowerDirector(
                         validTargets = regurgitateCandidates,
                         allowPass = true,
                         referenceSeat = currentDemon.seat,
+                        subjects = listOf(currentDemon),
+                        scope = StorytellerAlertScope.NIGHT_KILL,
                     )
                 } else if (random.nextFloat() < 0.35f) {
                     regurgitateCandidates.first()
@@ -2046,60 +2058,78 @@ class ClocktowerDirector(
 
     private fun describeGlobalRuleAlerts(
         game: ClocktowerGame,
-        target: ClocktowerPlayer? = null,
+        subjects: List<ClocktowerPlayer> = emptyList(),
         scope: StorytellerAlertScope = StorytellerAlertScope.INFO,
     ): List<String> = buildList {
+        val target = subjects.firstOrNull()
         val hasVortoxInGame = game.players.any { it.effectiveRole == ClocktowerRole.VORTEX }
         if (game.hasActiveVortox()) {
             when {
-                target != null && target.effectiveRole.team == ClocktowerTeam.TOWNSFOLK ->
-                    add("🌀【涡流全局生效】场上【涡流】存活且清醒，所有镇民技能信息必须为假（请给虚假/误导情报）！")
-                target != null ->
-                    add("[未生效] 🌀【涡流在场】场上【涡流】存活且清醒（仅作用于镇民信息与黄昏无处决判负，不作用于当前非镇民目标）")
-                scope == StorytellerAlertScope.EXECUTION ->
-                    add("🌀【涡流在场】场上【涡流】存活且清醒：今日无处决直接判邪恶获胜。")
-                else ->
-                    add("[未生效] 🌀【涡流在场】仅作用于镇民信息与黄昏无处决判负，不影响本次裁定。")
+                scope == StorytellerAlertScope.INFO && target != null -> {
+                    val isTownsfolk = target.effectiveRole.team == ClocktowerTeam.TOWNSFOLK
+                    val targetSober = game.isSoberAndHealthy(target.seat)
+                    when {
+                        isTownsfolk && targetSober ->
+                            add("🌀【涡流全局生效】场上【涡流】存活且清醒，所有镇民技能信息必须为假（请给虚假/误导情报）！")
+                        isTownsfolk ->
+                            add("[未生效] 🌀【涡流在场】场上【涡流】存活且清醒，但 ${target.seat}号 已醉酒/中毒失去能力，不再强制为假（可自由真/假）。")
+                        else ->
+                            add("[未生效] 🌀【涡流在场】场上【涡流】存活且清醒，但仅作用于镇民能力信息，不对当前非镇民目标生效。")
+                    }
+                }
+                scope == StorytellerAlertScope.EXECUTION -> {
+                    if (!game.executedToday) {
+                        add("🌀【涡流全局生效】场上【涡流】存活且清醒：今日尚无人被处决，无处决将直接判邪恶获胜。")
+                    } else {
+                        add("[未生效] 🌀【涡流在场】今日已有玩家被处决，无处决判负条件今日已解除。")
+                    }
+                }
+                else -> Unit
             }
-        } else if (hasVortoxInGame) {
-            add("[未生效] 🌀【涡流已失效】场上【涡流】已死亡或醉酒/中毒，镇民信息与处决判定已恢复正常。")
+        } else if (hasVortoxInGame && (scope == StorytellerAlertScope.INFO || scope == StorytellerAlertScope.EXECUTION)) {
+            add("[未生效] 🌀【涡流已失效】场上【涡流】已死亡或处于醉酒/中毒状态，镇民信息与处决判定已恢复正常。")
         }
-        val minstrel = game.players.firstOrNull { it.alive && it.effectiveRole == ClocktowerRole.MINSTREL }
-        val minstrelDrunkCount = game.players.count { it.alive && it.drunkTurnsRemaining > 0 && it.effectiveRole != ClocktowerRole.MINSTREL }
-        if (minstrel != null && minstrelDrunkCount >= 2) {
-            val appliesToTarget = target != null && target.seat != minstrel.seat && target.drunkTurnsRemaining > 0
-            if (appliesToTarget) {
-                add("🍺【吟游诗人全场醉酒】昨日处决了爪牙，${target.seat}号当前正受吟游诗人效果醉酒中。")
+
+        val minstrel = game.players.firstOrNull { it.effectiveRole == ClocktowerRole.MINSTREL }
+        val minstrelDrunkSeats = game.players.filter { it.alive && it.drunkTurnsRemaining > 0 && it.seat != minstrel?.seat }
+        if (minstrel != null && minstrelDrunkSeats.isNotEmpty()) {
+            val minstrelActive = minstrel.alive && game.isSoberAndHealthy(minstrel.seat)
+            if (!minstrelActive) {
+                add("[未生效] 🍺【吟游诗人已失效】吟游诗人已死亡或自身醉酒/中毒，全场醉酒效果已解除。")
             } else {
-                add("[未生效] 🍺【吟游诗人全场醉酒】昨日处决了爪牙（本全局效果不对当前目标/裁定生效）。")
-            }
-        }
-        if (game.hasLiveTwinStalemate()) {
-            if (scope == StorytellerAlertScope.EXECUTION) {
-                add("👥【镜像双子对峙】善良双子 ${game.goodTwinSeat}号 与邪恶双子 ${game.evilTwinSeat}号 均存活，恶魔死亡不会立即结束游戏，处决善良双子邪恶直接获胜。")
-            } else {
-                add("[未生效] 👥【镜像双子对峙】善良双子 ${game.goodTwinSeat}号 与邪恶双子 ${game.evilTwinSeat}号 均存活（仅影响处决胜负，不影响本次裁定）。")
-            }
-        }
-        if (game.mastermindExtraDay) {
-            if (scope == StorytellerAlertScope.EXECUTION) {
-                add("⏳【主谋额外日】原恶魔已被处决，今天黄昏将直接按是否处决与被处决者阵营结算胜负。")
-            } else {
-                add("[未生效] ⏳【主谋额外日】原恶魔已被处决（仅在黄昏处决结算胜负时生效，不影响本次裁定）。")
-            }
-        }
-        if (game.barberPending) {
-            if (scope == StorytellerAlertScope.BARBER_SWAP) {
-                add("💈【理发师待换位】理发师已死，今晚恶魔可选择互换两名玩家角色。")
-            } else {
-                add("[未生效] 💈【理发师待换位】理发师已死（仅在恶魔夜间互换角色时生效，不影响本次裁定）。")
+                val affectedSubjects = subjects.filter { it.seat != minstrel.seat && it.drunkTurnsRemaining > 0 }
+                if (affectedSubjects.isNotEmpty()) {
+                    add("🍺【吟游诗人全场醉酒】昨日处决了爪牙，${affectedSubjects.joinToString("、") { "${it.seat}号" }} 当前受吟游诗人效果醉酒（能力失效）。")
+                } else {
+                    add("[未生效] 🍺【吟游诗人全场醉酒】昨日处决了爪牙（吟游诗人自身及未受醉酒影响的目标不生效）。")
+                }
             }
         }
-        if (game.outsiderDiedToday && game.players.any { (it.alive || it.vigormortisRetained) && it.effectiveRole == ClocktowerRole.GODFATHER && game.isSoberAndHealthy(it.seat) }) {
-            if (scope == StorytellerAlertScope.NIGHT_KILL) {
-                add("🎩【教父条件已满足】今日已有外来者死亡，今晚教父可额外杀人。")
+
+        if (scope == StorytellerAlertScope.EXECUTION && game.evilTwinSeat != null && game.goodTwinSeat != null) {
+            if (game.hasLiveTwinStalemate()) {
+                add("👥【镜像双子对峙】善良双子 ${game.goodTwinSeat}号 与邪恶双子 ${game.evilTwinSeat}号 均存活：处决善良双子邪恶直接获胜，且双方均活时恶魔死亡游戏不结束。")
             } else {
-                add("[未生效] 🎩【教父条件已满足】今日已有外来者死亡（仅在教父夜间额外击杀时生效，不影响本次裁定）。")
+                add("[未生效] 👥【镜像双子已解除】双子已有一方离场或邪恶双子醉酒/中毒/变身，双子胜负绑定已失效。")
+            }
+        }
+
+        if (scope == StorytellerAlertScope.EXECUTION && game.mastermindExtraDay) {
+            add("⏳【主谋额外日】原恶魔已被处决，今天黄昏将直接按是否处决与被处决者阵营结算胜负。")
+        }
+
+        if (scope == StorytellerAlertScope.BARBER_SWAP && game.barberPending) {
+            add("💈【理发师待换位】理发师已死，今晚恶魔可选择互换两名玩家角色。")
+        }
+
+        if (scope == StorytellerAlertScope.NIGHT_KILL && game.outsiderDiedToday) {
+            val godfather = game.players.firstOrNull { (it.alive || it.vigormortisRetained) && it.effectiveRole == ClocktowerRole.GODFATHER }
+            if (godfather != null) {
+                if (game.isSoberAndHealthy(godfather.seat)) {
+                    add("🎩【教父条件已满足】今日已有外来者死亡，今晚教父可额外杀人。")
+                } else {
+                    add("[未生效] 🎩【教父条件受阻】今日已有外来者死亡，但教父当前醉酒/中毒，今晚无法额外杀人。")
+                }
             }
         }
     }
@@ -2154,7 +2184,7 @@ class ClocktowerDirector(
             }
             if (target.protectedTonight || target.protectedFromDemonTonight) add("受保护")
         }
-        val globalAlerts = describeGlobalRuleAlerts(table.game, target, StorytellerAlertScope.INFO)
+        val globalAlerts = describeGlobalRuleAlerts(table.game, listOf(target), StorytellerAlertScope.INFO)
         val alertLines = buildList {
             if (hasPoison || hasDrunk) {
                 val head = if (hasPoison) "☠️【警告：目标当前中毒/醉毒】" else "🍺【警告：目标当前醉酒中】"
@@ -2207,11 +2237,12 @@ class ClocktowerDirector(
         allowPass: Boolean = true,
         referenceSeat: Int = validTargets.firstOrNull() ?: 1,
         alertBanner: String? = null,
+        subjects: List<ClocktowerPlayer> = emptyList(),
         scope: StorytellerAlertScope = StorytellerAlertScope.GENERAL_PICK,
     ): Int? {
         val ai = storytellerAi ?: return null
         if (!table.game.humanStoryteller || validTargets.isEmpty()) return null
-        val globalAlerts = describeGlobalRuleAlerts(table.game, scope = scope)
+        val globalAlerts = describeGlobalRuleAlerts(table.game, subjects = subjects, scope = scope)
         val mergedAlert = listOfNotNull(
             alertBanner?.takeIf { it.isNotBlank() },
             globalAlerts.takeIf { it.isNotEmpty() }?.joinToString("\n"),
@@ -3461,6 +3492,8 @@ class ClocktowerDirector(
                         validTargets = madnessCandidates,
                         allowPass = true,
                         referenceSeat = madnessCandidates.first(),
+                        subjects = madnessCandidates.mapNotNull { table.game.findPlayer(it) },
+                        scope = StorytellerAlertScope.EXECUTION,
                     )
                     val nextActions = table.game.dayPublicCompletedActions + "madness"
                     table = if (execTarget != null) {
@@ -3867,13 +3900,16 @@ class ClocktowerDirector(
 
         val blockSeat = initial.game.onTheBlockSeat
         val blockPlayer = blockSeat?.let { initial.game.findPlayer(it) }
+        val pacifistPlayer = initial.game.players.firstOrNull {
+            it.alive && it.effectiveRole == ClocktowerRole.PACIFIST && initial.game.isSoberAndHealthy(it.seat)
+        }
         val pacifistActive = blockSeat != null &&
             blockPlayer != null &&
             blockPlayer.alive &&
             !blockPlayer.isEvil &&
             initial.game.devilAdvocateProtectedSeat != blockSeat &&
             blockPlayer.trueRole != ClocktowerRole.SAILOR &&
-            initial.game.players.any { it.alive && it.effectiveRole == ClocktowerRole.PACIFIST && initial.game.isSoberAndHealthy(it.seat) }
+            pacifistPlayer != null
         val pacifistSaveOverride = if (pacifistActive && initial.game.humanStoryteller && storytellerAi != null) {
             val savedPick = resolveStorytellerSeatPick(
                 table = initial,
@@ -3882,6 +3918,7 @@ class ClocktowerDirector(
                 validTargets = listOf(blockSeat),
                 allowPass = true,
                 referenceSeat = blockSeat,
+                subjects = listOfNotNull(pacifistPlayer, blockPlayer),
                 scope = StorytellerAlertScope.EXECUTION,
             )
             savedPick == blockSeat
