@@ -53,6 +53,67 @@ data class ClocktowerRecordView(
     val table: ClocktowerTable,
 )
 
+data class ClocktowerRecastSeat(
+    val seat: Int,
+    val oldName: String,
+    val gone: Boolean,
+    val candidates: List<Friend>,
+)
+
+data class ClocktowerRecast(
+    val gameId: String,
+    val reason: String,
+    val seats: List<ClocktowerRecastSeat>,
+)
+
+internal fun buildClocktowerRecast(
+    gameId: String,
+    table: ClocktowerTable,
+    friends: List<Friend>,
+    reachableIds: Set<String> = emptySet(),
+): ClocktowerRecast? {
+    val friendsById = friends.associateBy { it.id }
+    val missing = table.game.players.filter { !it.isHuman && friendsById[it.friendId] == null }
+    if (missing.isEmpty()) return null
+    val retainedIds = table.game.players
+        .filter { !it.isHuman && friendsById[it.friendId] != null }
+        .map { it.friendId }
+        .toSet()
+    val candidates = friends
+        .filter { it.id !in retainedIds }
+        .sortedByDescending { it.id in reachableIds }
+    val seats = missing.map { player ->
+        ClocktowerRecastSeat(
+            seat = player.seat,
+            oldName = player.name,
+            gone = true,
+            candidates = candidates,
+        )
+    }
+    val names = missing.joinToString("、") { "${it.seat}号「${it.name}」" }
+    return ClocktowerRecast(
+        gameId = gameId,
+        reason = "原局 $names 已不在好友列表中",
+        seats = seats,
+    )
+}
+
+internal fun applyClocktowerRecast(
+    table: ClocktowerTable,
+    swaps: Map<Int, Friend>,
+): ClocktowerTable {
+    var updatedGame = table.game
+    swaps.toSortedMap().forEach { (seat, friend) ->
+        updatedGame = updatedGame.swapSeatIdentity(
+            seat = seat,
+            friendId = friend.id,
+            name = friend.name,
+            avatarPath = friend.avatarPath,
+        )
+    }
+    return table.copy(game = updatedGame)
+}
+
 class ClocktowerViewModel(application: Application) : AndroidViewModel(application) {
 
     private val store = ClocktowerStore(application)
@@ -115,6 +176,9 @@ class ClocktowerViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _recordView = MutableStateFlow<ClocktowerRecordView?>(null)
     val recordView: StateFlow<ClocktowerRecordView?> = _recordView.asStateFlow()
+
+    private val _recast = MutableStateFlow<ClocktowerRecast?>(null)
+    val recast: StateFlow<ClocktowerRecast?> = _recast.asStateFlow()
 
     private var friendById: Map<String, Friend> = emptyMap()
     private var probeJob: Job? = null
@@ -332,17 +396,33 @@ class ClocktowerViewModel(application: Application) : AndroidViewModel(applicati
         playJob = viewModelScope.launch {
             leaveSaveJob?.join()
             _historyError.value = null
+            _recast.value = null
             runCatching { providerSettings.load() }
             val snap = store.load(id)
             if (snap == null) {
                 _historyError.value = "该存档无法读取"
                 return@launch
             }
-            val aiPlayers = snap.table.game.players.mapNotNull { p ->
-                if (p.isHuman) null else friendById[p.friendId]
+            val currentFriends = _friends.value.ifEmpty {
+                runCatching { friendRepository.load().map { it.toFriend() } }.getOrDefault(emptyList())
+            }.also { loaded ->
+                if (loaded.isNotEmpty() && friendById.isEmpty()) {
+                    _friends.value = loaded
+                    friendById = loaded.associateBy { it.id }
+                }
             }
-            if (aiPlayers.size < snap.table.game.players.count { !it.isHuman }) {
-                _historyError.value = "部分原局好友已被删除，暂无法继续这一局"
+            val reachableIds = _apiChecks.value
+                .filterValues { it.state == com.core.ai.probe.ApiCheckState.OK }
+                .keys
+            val pendingRecast = buildClocktowerRecast(
+                gameId = id,
+                table = snap.table,
+                friends = currentFriends,
+                reachableIds = reachableIds,
+            )
+            if (pendingRecast != null) {
+                _recast.value = pendingRecast
+                _historyError.value = "部分原局好友已被删除，请选择替补好友后继续这一局"
                 return@launch
             }
             speechPlayer.stop(clearQueue = true)
@@ -361,6 +441,79 @@ class ClocktowerViewModel(application: Application) : AndroidViewModel(applicati
                 refreshSummaries()
             }
         }
+    }
+
+    fun swapSeatsAndResume(gameId: String, swaps: Map<Int, String>) {
+        if (swaps.isEmpty()) return
+        playJob?.cancel()
+        playJob = viewModelScope.launch {
+            leaveSaveJob?.join()
+            _historyError.value = null
+            runCatching { providerSettings.load() }
+            val snap = store.load(gameId)
+            if (snap == null) {
+                _recast.value = null
+                _historyError.value = "该存档无法读取"
+                return@launch
+            }
+            val currentFriends = _friends.value.ifEmpty {
+                runCatching { friendRepository.load().map { it.toFriend() } }.getOrDefault(emptyList())
+            }.also { loaded ->
+                if (loaded.isNotEmpty() && friendById.isEmpty()) {
+                    _friends.value = loaded
+                    friendById = loaded.associateBy { it.id }
+                }
+            }
+            val friendsMap = currentFriends.associateBy { it.id }
+            val pickedFriends = mutableMapOf<Int, Friend>()
+            for ((seat, newFriendId) in swaps) {
+                val player = snap.table.game.findPlayer(seat)
+                if (player == null || player.isHuman) {
+                    _historyError.value = "换人座位无效，请重试"
+                    return@launch
+                }
+                val friend = friendsMap[newFriendId]
+                if (friend == null) {
+                    _historyError.value = "选中的替补好友不存在，请重新选择"
+                    return@launch
+                }
+                pickedFriends[seat] = friend
+            }
+            if (pickedFriends.values.map { it.id }.toSet().size != pickedFriends.size) {
+                _historyError.value = "同一位好友不能同时替补多个座位"
+                return@launch
+            }
+            val retainedIds = snap.table.game.players
+                .filter { !it.isHuman && it.seat !in pickedFriends.keys }
+                .map { it.friendId }
+                .toSet()
+            if (pickedFriends.values.any { it.id in retainedIds }) {
+                _historyError.value = "替补好友已在当前对局中，请更换其他好友"
+                return@launch
+            }
+
+            val updatedTable = applyClocktowerRecast(snap.table, pickedFriends)
+            _recast.value = null
+            speechPlayer.stop(clearQueue = true)
+            speechPlayer.reset(updatedTable.transcript.size)
+            _bubbleVisible.value = emptyMap()
+            _dayDraft.value = ""
+            _seatThinking.value = updatedTable.game.players.associate { p ->
+                p.seat to (!p.isHuman && (friendsMap[p.friendId]?.thinkingEnabled == true))
+            }
+            configureSeatVoicesByPlayers(updatedTable.game.players)
+            try {
+                controller.resume(gameId, tableOverride = updatedTable)
+            } catch (ce: CancellationException) {
+                throw ce
+            } finally {
+                refreshSummaries()
+            }
+        }
+    }
+
+    fun clearRecast() {
+        _recast.value = null
     }
 
     fun openRecord(id: String) {

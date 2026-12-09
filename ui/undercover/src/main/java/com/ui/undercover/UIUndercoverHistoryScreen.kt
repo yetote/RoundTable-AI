@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ui.common.pageInsetsBottom
 import com.ui.common.pageInsetsTop
+import com.ui.common.table.UITableRecast
+import com.ui.common.table.UITableRecastDialog
 import com.ui.common.theme.UIActionBrush
 import com.ui.common.theme.UIDialogButtons
 import com.ui.common.theme.UIFloatingBottomBarHeight
@@ -69,8 +71,11 @@ fun UIUndercoverHistoryScreen(
     records: List<UIUndercoverRecord>,
     resumingId: String?,
     error: String?,
+    recast: UITableRecast? = null,
     onClearError: () -> Unit,
     onResume: (String) -> Unit,
+    onSwapSeats: (Map<Int, String>) -> Unit = {},
+    onDismissRecast: () -> Unit = {},
     onOpenRecord: (String) -> Unit,
     onDelete: (String) -> Unit,
     onClearFinished: () -> Unit,
@@ -85,6 +90,7 @@ fun UIUndercoverHistoryScreen(
     val finished = remember(records) { records.filter { it.finished } }
     var pendingDelete by remember { mutableStateOf<UIUndercoverRecord?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
+    var recastOpen by remember(recast?.gameId, recast?.seats) { mutableStateOf(recast != null) }
 
     val content: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -117,6 +123,17 @@ fun UIUndercoverHistoryScreen(
                         fontSize = 13.sp,
                         color = UIFriendBarRed,
                     )
+                    if (recast != null) {
+                        Text(
+                            text = "换人",
+                            modifier = Modifier
+                                .clickable { recastOpen = true }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = UIFriendBarTagTextBlue,
+                        )
+                    }
                     Text(
                         text = "知道了",
                         modifier = Modifier
@@ -312,6 +329,20 @@ fun UIUndercoverHistoryScreen(
                     }
                 )
             }
+        )
+    }
+
+    if (recastOpen && recast != null) {
+        UITableRecastDialog(
+            data = recast,
+            onConfirm = { swaps ->
+                recastOpen = false
+                onSwapSeats(swaps)
+            },
+            onDismiss = {
+                recastOpen = false
+                onDismissRecast()
+            },
         )
     }
 }

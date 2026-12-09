@@ -37,6 +37,18 @@ data class UndercoverGame(
 
     fun player(seat: Int): UndercoverPlayer? = players.firstOrNull { it.seat == seat }
 
+    /** 续档或局中替换座位背后的好友身份，保留座位号、身份、词牌、生死与轮次记录。 */
+    fun swapSeatIdentity(
+        seat: Int,
+        friendId: String,
+        name: String,
+        avatarPath: String?,
+    ): UndercoverGame = copy(
+        players = players.map { p ->
+            if (p.seat == seat) p.copy(id = friendId, name = name, avatarPath = avatarPath) else p
+        },
+    )
+
     /** 当前等待发言的下一位座位；若所有应发言者均已说过，返回 null。 */
     fun nextSpeaker(): Int? = speakingOrder.firstOrNull { it !in spokenSeats && player(it)?.alive == true }
 

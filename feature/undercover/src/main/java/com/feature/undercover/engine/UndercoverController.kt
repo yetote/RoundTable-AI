@@ -73,21 +73,32 @@ class UndercoverController(
         runLoop(id, table, speechLength, turnLimit, customPrompt)
     }
 
-    suspend fun resume(id: String): Boolean {
+    suspend fun resume(id: String, tableOverride: UndercoverTable? = null): Boolean {
         val snap = store.load(id) ?: return false
         val summary = store.summaries().firstOrNull { it.id == id }
         createdAt = summary?.createdAt ?: clock()
+        val activeTable = tableOverride ?: snap.table
+        if (tableOverride != null) {
+            store.save(
+                id = id,
+                table = activeTable,
+                createdAt = createdAt,
+                speechLength = snap.speechLength,
+                turnLimit = snap.turnLimit,
+                customPrompt = snap.customPrompt,
+            )
+        }
         _state.value = UndercoverUiState(
             gameId = id,
-            table = snap.table,
+            table = activeTable,
             speechLength = snap.speechLength,
             turnLimit = snap.turnLimit,
             customPrompt = snap.customPrompt,
-            running = !snap.table.game.isFinished,
-            finished = snap.table.game.isFinished,
+            running = !activeTable.game.isFinished,
+            finished = activeTable.game.isFinished,
         )
-        if (!snap.table.game.isFinished) {
-            runLoop(id, snap.table, snap.speechLength, snap.turnLimit, snap.customPrompt)
+        if (!activeTable.game.isFinished) {
+            runLoop(id, activeTable, snap.speechLength, snap.turnLimit, snap.customPrompt)
         }
         return true
     }

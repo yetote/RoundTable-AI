@@ -22,6 +22,9 @@ import com.feature.undercover.game.UndercoverWinner
 import com.feature.undercover.game.UndercoverWordBank
 import com.feature.undercover.game.WordCategory
 import com.feature.undercover.vm.UndercoverViewModel
+import com.ui.common.table.UITableRecast
+import com.ui.common.table.UITableRecastCandidate
+import com.ui.common.table.UITableRecastSeat
 import com.ui.undercover.UIUndercoverHistoryScreen
 import com.ui.undercover.UIUndercoverReviewScreen
 import com.ui.undercover.UIUndercoverSetupScreen
@@ -64,6 +67,7 @@ fun UndercoverRoute(
     val starting by viewModel.starting.collectAsState()
     val state by viewModel.state.collectAsState()
     val historyError by viewModel.historyError.collectAsState()
+    val recast by viewModel.recast.collectAsState()
     val setupError by viewModel.setupError.collectAsState()
     val recordView by viewModel.recordView.collectAsState()
     val autoSpeak by viewModel.autoSpeak.collectAsState()
@@ -90,8 +94,11 @@ fun UndercoverRoute(
         }
     }
 
-    LaunchedEffect(historyError) {
-        if (historyError != null) resumingId = null
+    LaunchedEffect(historyError, recast) {
+        if (historyError != null || recast != null) {
+            resumingId = null
+            pendingEnter = false
+        }
     }
 
     LaunchedEffect(setupError) {
@@ -145,16 +152,48 @@ fun UndercoverRoute(
                     )
                 }
             }
+            val uiRecast = remember(recast, apiChecks) {
+                recast?.let { r ->
+                    UITableRecast(
+                        gameId = r.gameId,
+                        reason = r.reason,
+                        seats = r.seats.map { s ->
+                            UITableRecastSeat(
+                                seat = s.seat,
+                                oldName = s.oldName,
+                                gone = s.gone,
+                                candidates = s.candidates.map { f ->
+                                    UITableRecastCandidate(
+                                        id = f.id,
+                                        name = f.name,
+                                        model = f.model,
+                                        avatarPath = f.avatarPath,
+                                        recommended = apiChecks[f.id]?.state == ApiCheckState.OK,
+                                    )
+                                },
+                            )
+                        },
+                    )
+                }
+            }
             UIUndercoverHistoryScreen(
                 records = records,
                 resumingId = resumingId,
                 error = historyError,
+                recast = uiRecast,
                 onClearError = viewModel::clearHistoryError,
                 onResume = { id ->
                     pendingEnter = true
                     resumingId = id
                     viewModel.resumeGame(id)
                 },
+                onSwapSeats = { swaps ->
+                    val gid = recast?.gameId ?: return@UIUndercoverHistoryScreen
+                    pendingEnter = true
+                    resumingId = gid
+                    viewModel.swapSeatsAndResume(gid, swaps)
+                },
+                onDismissRecast = viewModel::clearRecast,
                 onOpenRecord = viewModel::openRecord,
                 onDelete = viewModel::deleteGame,
                 onClearFinished = viewModel::clearFinished,

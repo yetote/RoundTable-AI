@@ -12,7 +12,7 @@ android {
 
 dependencies {
     // ui 只依赖 ui:common，不碰 feature:undercover —— 界面可脱离业务和数据库独立渲染
-    implementation(project(":ui:common"))
+    api(project(":ui:common"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)

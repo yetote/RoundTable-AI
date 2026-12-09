@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -48,6 +49,8 @@ import androidx.compose.ui.unit.sp
 import com.ui.clocktower.data.UIClocktowerRecord
 import com.ui.common.pageInsetsBottom
 import com.ui.common.pageInsetsTop
+import com.ui.common.table.UITableRecast
+import com.ui.common.table.UITableRecastDialog
 import com.ui.common.table.UITableTokens
 import com.ui.common.theme.UIActionBrush
 import com.ui.common.theme.UIBlobBlue
@@ -71,9 +74,12 @@ import com.ui.common.theme.uiCard
 fun UIClocktowerHistoryScreen(
     records: List<UIClocktowerRecord>,
     error: String?,
+    recast: UITableRecast? = null,
     onBack: () -> Unit,
     onNewGame: () -> Unit,
     onResume: (String) -> Unit,
+    onSwapSeats: (Map<Int, String>) -> Unit = {},
+    onDismissRecast: () -> Unit = {},
     onOpenReview: (String) -> Unit,
     onDelete: (String) -> Unit,
     onClearFinished: () -> Unit,
@@ -83,6 +89,7 @@ fun UIClocktowerHistoryScreen(
     val finished = remember(records) { records.filter { it.finished } }
     var pendingDelete by remember { mutableStateOf<UIClocktowerRecord?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
+    var recastOpen by remember(recast?.gameId, recast?.seats) { mutableStateOf(recast != null) }
 
     UIGradientBackground(modifier = Modifier.pageInsetsTop()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -101,6 +108,8 @@ fun UIClocktowerHistoryScreen(
                 ClocktowerNoticeStrip(
                     text = error,
                     tint = UIFriendBarRed,
+                    actionLabel = if (recast != null) "换人" else null,
+                    onAction = { recastOpen = true },
                     onDismiss = onDismissError,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
@@ -210,12 +219,28 @@ fun UIClocktowerHistoryScreen(
             },
         )
     }
+
+    if (recastOpen && recast != null) {
+        UITableRecastDialog(
+            data = recast,
+            onConfirm = { picks ->
+                recastOpen = false
+                onSwapSeats(picks)
+            },
+            onDismiss = {
+                recastOpen = false
+                onDismissRecast()
+            },
+        )
+    }
 }
 
 @Composable
 private fun ClocktowerNoticeStrip(
     text: String,
     tint: Color,
+    actionLabel: String? = null,
+    onAction: () -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -233,6 +258,20 @@ private fun ClocktowerNoticeStrip(
             fontSize = 12.sp,
             color = tint,
         )
+        if (!actionLabel.isNullOrBlank()) {
+            Text(
+                text = actionLabel,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(tint.copy(alpha = 0.14f))
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = tint,
+            )
+            Spacer(Modifier.width(6.dp))
+        }
         Text(
             text = "知道了",
             modifier = Modifier

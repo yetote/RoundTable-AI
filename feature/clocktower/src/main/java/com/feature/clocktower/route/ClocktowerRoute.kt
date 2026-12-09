@@ -34,6 +34,9 @@ import com.feature.clocktower.game.ClocktowerSetupRules
 import com.feature.clocktower.game.ClocktowerTeam
 import com.feature.clocktower.vm.ClocktowerViewModel
 import com.ui.clocktower.UIClocktowerHistoryScreen
+import com.ui.common.table.UITableRecast
+import com.ui.common.table.UITableRecastCandidate
+import com.ui.common.table.UITableRecastSeat
 import com.ui.clocktower.UIClocktowerPaceSheet
 import com.ui.clocktower.UIClocktowerReviewScreen
 import com.ui.clocktower.UIClocktowerSetupScreen
@@ -90,6 +93,7 @@ fun ClocktowerRoute(
     val state by viewModel.state.collectAsState()
     val retryPrompt by viewModel.retryPrompt.collectAsState()
     val historyError by viewModel.historyError.collectAsState()
+    val recast by viewModel.recast.collectAsState()
     val setupError by viewModel.setupError.collectAsState()
     val recordView by viewModel.recordView.collectAsState()
     val autoSpeak by viewModel.autoSpeak.collectAsState()
@@ -136,6 +140,9 @@ fun ClocktowerRoute(
             pendingEnter = false
         }
     }
+    LaunchedEffect(historyError, recast) {
+        if (historyError != null || recast != null) pendingEnter = false
+    }
     LaunchedEffect(recordView) {
         if (recordView != null) nav = ClocktowerNav.Review
     }
@@ -161,35 +168,68 @@ fun ClocktowerRoute(
     BackHandler(onBack = handleBack)
 
     when (nav) {
-        ClocktowerNav.History -> UIClocktowerHistoryScreen(
-            records = summaries.map { s ->
-                UIClocktowerRecord(
-                    id = s.id,
-                    updatedAtText = formatTime(s.updatedAt),
-                    finished = s.finished,
-                    day = s.day,
-                    phaseLabel = s.phase,
-                    winnerLabel = when (s.winner) {
-                        "GOOD" -> "善良阵营胜"
-                        "EVIL" -> "邪恶阵营胜"
-                        else -> null
-                    },
-                    playerCount = s.playerCount,
-                    withHuman = s.withHuman,
-                )
-            },
-            error = historyError,
-            onBack = onExit,
-            onNewGame = { nav = ClocktowerNav.Setup },
-            onResume = { id ->
-                pendingEnter = true
-                viewModel.resumeGame(id)
-            },
-            onOpenReview = { id -> viewModel.openRecord(id) },
-            onDelete = viewModel::deleteGame,
-            onClearFinished = viewModel::clearFinished,
-            onDismissError = viewModel::clearHistoryError,
-        )
+        ClocktowerNav.History -> {
+            val uiRecast = remember(recast, apiChecks) {
+                recast?.let { r ->
+                    UITableRecast(
+                        gameId = r.gameId,
+                        reason = r.reason,
+                        seats = r.seats.map { s ->
+                            UITableRecastSeat(
+                                seat = s.seat,
+                                oldName = s.oldName,
+                                gone = s.gone,
+                                candidates = s.candidates.map { f ->
+                                    UITableRecastCandidate(
+                                        id = f.id,
+                                        name = f.name,
+                                        model = f.model,
+                                        avatarPath = f.avatarPath,
+                                        recommended = apiChecks[f.id]?.state == ApiCheckState.OK,
+                                    )
+                                },
+                            )
+                        },
+                    )
+                }
+            }
+            UIClocktowerHistoryScreen(
+                records = summaries.map { s ->
+                    UIClocktowerRecord(
+                        id = s.id,
+                        updatedAtText = formatTime(s.updatedAt),
+                        finished = s.finished,
+                        day = s.day,
+                        phaseLabel = s.phase,
+                        winnerLabel = when (s.winner) {
+                            "GOOD" -> "善良阵营胜"
+                            "EVIL" -> "邪恶阵营胜"
+                            else -> null
+                        },
+                        playerCount = s.playerCount,
+                        withHuman = s.withHuman,
+                    )
+                },
+                error = historyError,
+                recast = uiRecast,
+                onBack = onExit,
+                onNewGame = { nav = ClocktowerNav.Setup },
+                onResume = { id ->
+                    pendingEnter = true
+                    viewModel.resumeGame(id)
+                },
+                onSwapSeats = { swaps ->
+                    val gid = recast?.gameId ?: return@UIClocktowerHistoryScreen
+                    pendingEnter = true
+                    viewModel.swapSeatsAndResume(gid, swaps)
+                },
+                onDismissRecast = viewModel::clearRecast,
+                onOpenReview = { id -> viewModel.openRecord(id) },
+                onDelete = viewModel::deleteGame,
+                onClearFinished = viewModel::clearFinished,
+                onDismissError = viewModel::clearHistoryError,
+            )
+        }
 
         ClocktowerNav.Setup -> UIClocktowerSetupScreen(
             friends = friends.map { f ->

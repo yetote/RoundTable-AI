@@ -144,22 +144,26 @@ class ClocktowerController(
         runLoop(id, table, customPrompt, limitName)
     }
 
-    suspend fun resume(id: String): Boolean {
+    suspend fun resume(id: String, tableOverride: ClocktowerTable? = null): Boolean {
         val snap = store.load(id) ?: return false
         val summary = store.summaries().firstOrNull { it.id == id }
         createdAt = summary?.createdAt ?: clock()
         liveControls.reset()
         pacing.restore(limitFromName(snap.limitName), snap.thinkingOff)
+        val activeTable = tableOverride ?: snap.table
+        if (tableOverride != null) {
+            persistTable(id, activeTable, snap.customPrompt, snap.limitName)
+        }
         _state.value = ClocktowerUiState(
             gameId = id,
-            table = snap.table,
+            table = activeTable,
             customPrompt = snap.customPrompt,
             limitName = snap.limitName,
-            running = !snap.table.game.isFinished,
-            finished = snap.table.game.isFinished,
+            running = !activeTable.game.isFinished,
+            finished = activeTable.game.isFinished,
         )
-        if (!snap.table.game.isFinished) {
-            runLoop(id, snap.table, snap.customPrompt, snap.limitName)
+        if (!activeTable.game.isFinished) {
+            runLoop(id, activeTable, snap.customPrompt, snap.limitName)
         }
         return true
     }

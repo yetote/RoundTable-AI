@@ -8,6 +8,7 @@ import com.core.ai.factory.AIFactory
 import com.core.ai.model.Friend
 import com.core.ai.model.toFriend
 import com.core.ai.probe.ApiCheck
+import com.core.ai.probe.ApiCheckState
 import com.core.ai.probe.FriendProbeStore
 import com.core.ai.probe.ProbeModelKey
 import com.core.repository.storage.AIProviderSettings
@@ -42,6 +43,67 @@ data class UndercoverRecordView(
     val id: String,
     val table: UndercoverTable,
 )
+
+data class UndercoverRecastSeat(
+    val seat: Int,
+    val oldName: String,
+    val gone: Boolean,
+    val candidates: List<Friend>,
+)
+
+data class UndercoverRecast(
+    val gameId: String,
+    val reason: String,
+    val seats: List<UndercoverRecastSeat>,
+)
+
+internal fun buildUndercoverRecast(
+    gameId: String,
+    table: UndercoverTable,
+    friends: List<Friend>,
+    reachableIds: Set<String> = emptySet(),
+): UndercoverRecast? {
+    val friendsById = friends.associateBy { it.id }
+    val missing = table.game.players.filter { !it.isHuman && friendsById[it.id] == null }
+    if (missing.isEmpty()) return null
+    val retainedIds = table.game.players
+        .filter { !it.isHuman && friendsById[it.id] != null }
+        .map { it.id }
+        .toSet()
+    val candidates = friends
+        .filter { it.id !in retainedIds }
+        .sortedByDescending { it.id in reachableIds }
+    val seats = missing.map { player ->
+        UndercoverRecastSeat(
+            seat = player.seat,
+            oldName = player.name,
+            gone = true,
+            candidates = candidates,
+        )
+    }
+    val names = missing.joinToString("、") { "${it.seat}号「${it.name}」" }
+    return UndercoverRecast(
+        gameId = gameId,
+        reason = "原局 $names 已不在好友列表中",
+        seats = seats,
+    )
+}
+
+internal fun applyUndercoverRecast(
+    table: UndercoverTable,
+    swaps: Map<Int, Friend>,
+): UndercoverTable {
+    var updatedGame = table.game
+    swaps.toSortedMap().forEach { (seat, friend) ->
+        updatedGame = updatedGame.swapSeatIdentity(
+            seat = seat,
+            friendId = friend.id,
+            name = friend.name,
+            avatarPath = friend.avatarPath,
+        )
+    }
+    return table.copy(game = updatedGame)
+}
 
 class UndercoverViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -82,6 +144,9 @@ class UndercoverViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _historyError = MutableStateFlow<String?>(null)
     val historyError: StateFlow<String?> = _historyError.asStateFlow()
+
+    private val _recast = MutableStateFlow<UndercoverRecast?>(null)
+    val recast: StateFlow<UndercoverRecast?> = _recast.asStateFlow()
 
     private val _setupError = MutableStateFlow<String?>(null)
     val setupError: StateFlow<String?> = _setupError.asStateFlow()
@@ -260,22 +325,31 @@ class UndercoverViewModel(application: Application) : AndroidViewModel(applicati
         playJob?.cancel()
         playJob = viewModelScope.launch {
             _historyError.value = null
+            _recast.value = null
             runCatching { providerSettings.load() }
             val snap = store.load(id)
             if (snap == null) {
                 _historyError.value = "该存档无法读取"
                 return@launch
             }
-            val aiPlayers = snap.table.game.players.mapNotNull { p ->
-                if (p.isHuman) null else friendById[p.id]
-            }
-            if (aiPlayers.size < snap.table.game.players.count { !it.isHuman }) {
-                _historyError.value = "部分原局好友已被删除，暂无法继续这一局"
+            val currentFriends = ensureFriendsLoaded()
+            val reachableIds = _apiChecks.value
+                .filterValues { it.state == ApiCheckState.OK }
+                .keys
+            val pendingRecast = buildUndercoverRecast(
+                gameId = id,
+                table = snap.table,
+                friends = currentFriends,
+                reachableIds = reachableIds,
+            )
+            if (pendingRecast != null) {
+                _recast.value = pendingRecast
+                _historyError.value = "部分原局好友已被删除，请选择替补好友后继续这一局"
                 return@launch
             }
             speechPlayer.stop(clearQueue = true)
             speechPlayer.reset(snap.table.transcript.size)
-            configureSeatVoices(aiPlayers, snap.table.game.players.any { it.isHuman })
+            configureSeatVoicesByPlayers(snap.table.game.players, currentFriends.associateBy { it.id })
             try {
                 controller.resume(id)
             } catch (ce: CancellationException) {
@@ -284,6 +358,65 @@ class UndercoverViewModel(application: Application) : AndroidViewModel(applicati
                 refreshSummaries()
             }
         }
+    }
+
+    fun swapSeatsAndResume(gameId: String, swaps: Map<Int, String>) {
+        if (swaps.isEmpty()) return
+        playJob?.cancel()
+        playJob = viewModelScope.launch {
+            _historyError.value = null
+            runCatching { providerSettings.load() }
+            val snap = store.load(gameId)
+            if (snap == null) {
+                _recast.value = null
+                _historyError.value = "该存档无法读取"
+                return@launch
+            }
+            val friendsMap = ensureFriendsLoaded().associateBy { it.id }
+            val pickedFriends = mutableMapOf<Int, Friend>()
+            for ((seat, newFriendId) in swaps) {
+                val player = snap.table.game.player(seat)
+                if (player == null || player.isHuman) {
+                    _historyError.value = "换人座位无效，请重试"
+                    return@launch
+                }
+                val friend = friendsMap[newFriendId]
+                if (friend == null) {
+                    _historyError.value = "选中的替补好友不存在，请重新选择"
+                    return@launch
+                }
+                pickedFriends[seat] = friend
+            }
+            if (pickedFriends.values.map { it.id }.toSet().size != pickedFriends.size) {
+                _historyError.value = "同一位好友不能同时替补多个座位"
+                return@launch
+            }
+            val retainedIds = snap.table.game.players
+                .filter { !it.isHuman && it.seat !in pickedFriends.keys }
+                .map { it.id }
+                .toSet()
+            if (pickedFriends.values.any { it.id in retainedIds }) {
+                _historyError.value = "替补好友已在当前对局中，请更换其他好友"
+                return@launch
+            }
+
+            val updatedTable = applyUndercoverRecast(snap.table, pickedFriends)
+            _recast.value = null
+            speechPlayer.stop(clearQueue = true)
+            speechPlayer.reset(updatedTable.transcript.size)
+            configureSeatVoicesByPlayers(updatedTable.game.players, friendsMap)
+            try {
+                controller.resume(gameId, tableOverride = updatedTable)
+            } catch (ce: CancellationException) {
+                throw ce
+            } finally {
+                refreshSummaries()
+            }
+        }
+    }
+
+    fun clearRecast() {
+        _recast.value = null
     }
 
     fun retryStep() {
@@ -373,10 +506,35 @@ class UndercoverViewModel(application: Application) : AndroidViewModel(applicati
         _setupError.value = null
     }
 
+    private suspend fun ensureFriendsLoaded(): List<Friend> {
+        return _friends.value.ifEmpty {
+            runCatching { friendRepository.load().map { it.toFriend() } }.getOrDefault(emptyList())
+        }.also { loaded ->
+            if (loaded.isNotEmpty() && friendById.isEmpty()) {
+                _friends.value = loaded
+                friendById = loaded.associateBy { it.id }
+            }
+        }
+    }
+
     private fun configureSeatVoices(friends: List<Friend>, humanPlays: Boolean) {
         val offset = if (humanPlays) 2 else 1
         val voiceMap = friends.mapIndexed { idx, f -> (idx + offset) to f.voiceId }.toMap()
         val cfgMap = friends.mapIndexed { idx, f -> (idx + offset) to f.ttsConfigId }.toMap()
+        speechPlayer.configureVoices(voiceMap, cfgMap)
+    }
+
+    private fun configureSeatVoicesByPlayers(
+        players: List<UndercoverPlayer>,
+        friendsMap: Map<String, Friend> = friendById,
+    ) {
+        val voiceMap = mutableMapOf<Int, String?>()
+        val cfgMap = mutableMapOf<Int, String?>()
+        players.filter { !it.isHuman }.forEach { player ->
+            val friend = friendsMap[player.id]
+            voiceMap[player.seat] = friend?.voiceId
+            cfgMap[player.seat] = friend?.ttsConfigId
+        }
         speechPlayer.configureVoices(voiceMap, cfgMap)
     }
 
