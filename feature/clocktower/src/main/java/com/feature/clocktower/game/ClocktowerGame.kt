@@ -992,14 +992,16 @@ data class ClocktowerGame(
                 val evilAlive = players.count { it.alive && it.isEvil }
                 val evilSeats = players.filter { it.isEvil }.map { it.seat }
                 val trueFact = "场上目前共有 $evilAlive 名邪恶玩家处于存活状态"
-                val wrongNum = (evilAlive + 1).coerceAtMost(players.size)
+                val wrongNum = if (evilAlive + 1 <= players.size) evilAlive + 1 else (evilAlive - 1).coerceAtLeast(0)
                 val falseFact = "场上目前共有 $wrongNum 名邪恶玩家处于存活状态（或 ${evilSeats.firstOrNull() ?: 1} 号是镇民）"
-                val pair = if (random.nextBoolean()) listOf(trueFact, falseFact) else listOf(falseFact, trueFact)
-                if (sober) {
-                    "【第 $day 天·博学者】两条情报（一真一假）：1) ${pair[0]}；2) ${pair[1]}。"
+                val aliveOutsiders = players.count { it.alive && it.trueRole.team == ClocktowerTeam.OUTSIDER }
+                val falseOutsiderFact = "场上目前共有 ${aliveOutsiders + 1} 名外来者处于存活状态"
+                val pair = if (sober) {
+                    if (random.nextBoolean()) listOf(trueFact, falseFact) else listOf(falseFact, trueFact)
                 } else {
-                    "【第 $day 天·博学者】两条情报（已受扰）：1) $falseFact；2) 场上所有存活外来者总数高于镇民。"
+                    if (random.nextBoolean()) listOf(falseFact, falseOutsiderFact) else listOf(falseOutsiderFact, falseFact)
                 }
+                "【第 $day 天·博学者】两条情报（一真一假）：1) ${pair[0]}；2) ${pair[1]}。"
             }
 
             else -> ""

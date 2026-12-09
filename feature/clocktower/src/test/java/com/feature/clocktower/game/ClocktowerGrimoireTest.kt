@@ -487,7 +487,7 @@ class ClocktowerGrimoireTest {
             listOf(
                 ClocktowerRole.EMPATH, // 左右邻 5(VORTEX) 和 2(CLOCKMAKER) -> 真实是1邪恶，涡流应改报非1
                 ClocktowerRole.CLOCKMAKER,
-                ClocktowerRole.ORACLE,
+                ClocktowerRole.SAVANT,
                 ClocktowerRole.WITCH,
                 ClocktowerRole.VORTEX,
             ),
@@ -498,6 +498,12 @@ class ClocktowerGrimoireTest {
         )
         val empathMsg = vortoxGame.computeNightInfo(1, random = Random(3))
         assertFalse("涡流下共情者真实值 1 不应被如实报出：$empathMsg", empathMsg.contains("有 1 人是邪恶"))
+        val savantMsg = vortoxGame.computeNightInfo(3, random = Random(3))
+        assertFalse("受扰博学者密信不应向玩家剧透已受扰：$savantMsg", savantMsg.contains("已受扰"))
+        assertTrue("受扰博学者密信应维持常规格式：$savantMsg", savantMsg.contains("两条情报（一真一假）"))
+        assertTrue("涡流下博学者存活邪恶与外来者两条均为假：$savantMsg", savantMsg.contains("共有 3 名邪恶") && savantMsg.contains("共有 1 名外来者"))
+        val prompt = com.feature.clocktower.prompt.ClocktowerPrompt.buildSystemPrompt(vortoxGame, 3)
+        assertTrue("规则表应明确涡流含博学者两条信息均为假", prompt.contains("含博学者的两条信息") && prompt.contains("含【博学者】的两条信息"))
         val vortoxNoExec = vortoxGame.copy(onTheBlockSeat = null).settleDuskAndAdvanceNight(Random(3))
         assertTrue(vortoxNoExec.isFinished)
         assertEquals(ClocktowerWinner.EVIL, vortoxNoExec.winner)

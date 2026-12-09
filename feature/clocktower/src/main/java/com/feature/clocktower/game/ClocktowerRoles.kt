@@ -168,7 +168,7 @@ enum class ClocktowerRole(
     FANG_GU("方古", "Fang Gu", ClocktowerTeam.DEMON, "非首夜每晚杀一人；开局+1外来者；你首次杀死外来者时转为他变成邪恶方古并替代你死去。", otherNightOrder = 29, script = ClocktowerScript.SECTS_AND_VIOLETS),
     VIGORMORTIS("亡骨魔", "Vigormortis", ClocktowerTeam.DEMON, "非首夜每晚杀一人；开局-1外来者；被你杀死的爪牙死后仍保留能力，且使其一名镇民邻座中毒。", otherNightOrder = 32, script = ClocktowerScript.SECTS_AND_VIOLETS),
     NO_DASHII("诺-达鲺", "No Dashii", ClocktowerTeam.DEMON, "非首夜每晚杀一人；与你相邻的两名镇民玩家（跳过非镇民座位）全程处于中毒状态。", otherNightOrder = 30, script = ClocktowerScript.SECTS_AND_VIOLETS),
-    VORTEX("涡流", "Vortox", ClocktowerTeam.DEMON, "非首夜每晚杀一人；在场镇民获得的所有能力信息全部为假；若白天无人被处决，邪恶直接获胜。", otherNightOrder = 31, script = ClocktowerScript.SECTS_AND_VIOLETS),
+    VORTEX("涡流", "Vortox", ClocktowerTeam.DEMON, "非首夜每晚杀一人；涡流存活且清醒时，镇民因技能获得的所有信息必为假（含博学者的两条信息）；若白天无人被处决，邪恶直接获胜。", otherNightOrder = 31, script = ClocktowerScript.SECTS_AND_VIOLETS),
     ;
 
     val needsNightTarget: Boolean
