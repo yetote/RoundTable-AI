@@ -4056,12 +4056,13 @@ class ClocktowerDirector(
         val agent = agents.getValue(seat)
         val desc = "$nominator 号提名 $nominee 号上处决台，顺时针投票轮到你。" +
             "当前已有 $yesSoFar 票赞成（至少需 $requiredVotes 票）；" +
-            if (isGhost) "你已死亡，本次投赞成票将消耗全场唯一幽灵票。" else "请决定是否投赞成票。"
+            (if (isGhost) "你已死亡，本次投赞成票将消耗全场唯一幽灵票。" else "请决定是否投赞成票。") +
+            "（仅结合当前票型、待处决席门槛与上述台账做简短判断，勿重复整局推理）"
         val systemPrompt = ClocktowerPrompt.buildSystemPrompt(table.game, seat, agent.personaPrompt, customPrompt)
         val conv = ClocktowerPrompt.buildConversation(table, seat, desc)
         val spec = ClocktowerDecisions.voteSpec(mustAbstain)
         val fb = com.feature.clocktower.decision.ClocktowerVoteChoice(false)
-        val res = askStructured(table, seat, agent, systemPrompt, conv, spec, { fb }) {
+        val res = askStructured(table, seat, agent, systemPrompt, conv, spec, { fb }, allowThinking = !mustAbstain) {
             ClocktowerHumanRequest.ClockwiseVote(
                 seat = seat, day = table.game.day, phase = table.game.phase,
                 nominatorSeat = nominator, nomineeSeat = nominee,

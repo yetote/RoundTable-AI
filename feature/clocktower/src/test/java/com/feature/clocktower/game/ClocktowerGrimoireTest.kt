@@ -1217,4 +1217,59 @@ class ClocktowerGrimoireTest {
             .settleDuskAndAdvanceNight(Random(1))
         assertFalse("邪恶双子已不在位，处决原善良双子不应触发双子即胜", duskGame.winner == ClocktowerWinner.EVIL)
     }
+
+    @Test
+    fun `投票台账跨36条窗口保留_普通死者提示技能失效_且去除冒充措辞歧义`() {
+        val players = listOf(
+            ClocktowerPlayer(1, "f1", "墨玄", trueRole = ClocktowerRole.SAGE, alive = false),
+            ClocktowerPlayer(2, "f2", "清言", trueRole = ClocktowerRole.BARBER, alive = true),
+            ClocktowerPlayer(3, "f3", "傻包", trueRole = ClocktowerRole.SAVANT, alive = false, ghostVoteUsed = true),
+            ClocktowerPlayer(4, "f4", "龙娘", trueRole = ClocktowerRole.EVIL_TWIN, alive = true),
+            ClocktowerPlayer(5, "f5", "哈基米", trueRole = ClocktowerRole.VORTEX, alive = true),
+        )
+        val fillerSpeeches = (1..40).map { idx ->
+            com.feature.clocktower.engine.ClocktowerMessage(
+                day = 2,
+                phase = ClocktowerPhase.DAY_PUBLIC,
+                seat = (idx % 5) + 1,
+                kind = com.feature.clocktower.engine.ClocktowerMsgKind.SPEECH,
+                visibility = com.core.table.TableVisibility.Public,
+                text = "第2天占位发言 $idx",
+            )
+        }
+        val game = ClocktowerGame(
+            day = 2,
+            phase = ClocktowerPhase.DAY_VOTE,
+            players = players,
+            script = ClocktowerScript.SECTS_AND_VIOLETS,
+            nominations = listOf(
+                ClocktowerNominationRecord(
+                    day = 1,
+                    nominatorSeat = 2,
+                    nomineeSeat = 3,
+                    yesVoters = listOf(1, 2, 5),
+                    requiredVotes = 3,
+                    putOnBlock = true,
+                ),
+            ),
+            publicHistory = listOf("第 1 天黄昏：3 号被送上处决台并死亡。"),
+            onTheBlockSeat = 5,
+            onTheBlockVotes = 3,
+        )
+        val table = com.feature.clocktower.engine.ClocktowerTable(game = game, transcript = fillerSpeeches)
+
+        val deadSagePrompt = ClocktowerPrompt.buildSystemPrompt(game, seat = 1)
+        assertTrue("普通死者应明确提示角色主动与夜间信息能力已失效", deadSagePrompt.contains("角色主动与夜间信息能力已失效"))
+
+        val convText = ClocktowerPrompt.buildConversation(table, seat = 4, taskPrompt = "请发言").single().content
+        assertFalse("不再包含易误伤邪恶伪装的“不要冒充他人身份”", convText.contains("不要冒充他人身份"))
+        assertTrue("保留第一人称与前缀约束", convText.contains("请直接以你自己的第一人称回答，不要复述"))
+        assertTrue(
+            "D1 投票台账即使超出 36 条窗口仍应保留",
+            convText.contains("【历次提名与处决投票实况") &&
+                convText.contains("D1：2提3(3/3票: 1,2,5号赞成→待处决)") &&
+                convText.contains("3 号被送上处决台并死亡"),
+        )
+        assertTrue("白天待处决席状态应体现在台账中", convText.contains("今日当前待处决席：5号（3票）"))
+    }
 }

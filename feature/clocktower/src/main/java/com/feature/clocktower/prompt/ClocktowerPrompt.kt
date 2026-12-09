@@ -47,8 +47,8 @@ object ClocktowerPrompt {
                 me.zombuulPseudoDead -> "已进入【僵怖】首次假死状态（对外看似已死亡：不能发起提名，投票将消耗唯一幽灵票，仍可参与私聊与公聊；但你真身仍在隐蔽存活，只要白天无人死亡的夜晚仍可继续杀人）"
                 me.vigormortisRetained && me.ghostVoteUsed -> "已死亡（幽灵票已用完，不能发起提名，但因【亡骨魔】能力保留了爪牙技能，夜晚仍可继续发动能力）"
                 me.vigormortisRetained -> "已死亡（保留唯一 1 枚幽灵票，不能发起提名，且因【亡骨魔】能力保留了爪牙技能，夜晚仍可继续发动能力）"
-                me.ghostVoteUsed -> "已死亡（幽灵票已用完，不能发起提名，但仍可参与私聊、公聊，且仍可能被存活玩家再次提名处决）"
-                else -> "已死亡（保留本局唯一 1 枚幽灵票，不能发起提名，但仍可参与私聊、公聊，且仍可能被存活玩家再次提名处决）"
+                me.ghostVoteUsed -> "已死亡（角色主动与夜间信息能力已失效，幽灵票已用完，不能发起提名，但仍可参与私聊、公聊，且仍可能被存活玩家再次提名处决）"
+                else -> "已死亡（角色主动与夜间信息能力已失效，保留本局唯一 1 枚幽灵票，不能发起提名，但仍可参与私聊、公聊，且仍可能被存活玩家再次提名处决）"
             }
             appendLine("当前生存状态：$lifeStatus。")
             if (me.philosopherOriginalRole != null) {
@@ -190,18 +190,64 @@ object ClocktowerPrompt {
             ""
         }
         val publicClaimLedger = buildPublicClaimLedger(table)
+        val nominationLedger = buildNominationAndVoteLedger(table)
         return listOf(
             ChatMessage.user(
                 """
-                $secretPinBlock$publicClaimLedger【你截至目前亲眼看到与听到的牌桌记录（已严格过滤他人私聊）】
+                $secretPinBlock$publicClaimLedger$nominationLedger【你截至目前亲眼看到与听到的牌桌记录（已严格过滤他人私聊）】
                 $historyText
 
                 【当前轮到你的行动要求】
-                你是 ${me.seat} 号「${me.name}」（自认身份：【${me.apparentRole.zhName}】）。请直接以你自己的第一人称回答，不要冒充他人身份，不要复述“说书人已结算”“第X天(…) [X号]：”等记录前缀，也不要输出思考标签。
+                你是 ${me.seat} 号「${me.name}」（自认身份：【${me.apparentRole.zhName}】）。请直接以你自己的第一人称回答，不要复述“说书人已结算”“第X天(…) [X号]：”等记录前缀，也不要输出思考标签。
                 $taskPrompt
                 """.trimIndent(),
             ),
         )
+    }
+
+    internal fun buildNominationAndVoteLedger(table: ClocktowerTable): String {
+        val game = table.game
+        val nomsByDay = game.nominations.groupBy { it.day }
+        val duskByDay = mutableMapOf<Int, String>()
+        val duskRegex = Regex("^第\\s*(\\d+)\\s*天黄昏：(.*)$")
+        for (line in game.publicHistory) {
+            val match = duskRegex.find(line.trim()) ?: continue
+            val d = match.groupValues[1].toIntOrNull() ?: continue
+            duskByDay[d] = match.groupValues[2].trim()
+        }
+        val days = (nomsByDay.keys + duskByDay.keys).toSortedSet()
+        if (days.isEmpty() && game.onTheBlockSeat == null) return ""
+
+        return buildString {
+            appendLine("【历次提名与处决投票实况（不受最近 36 条窗口截断影响）】")
+            for (d in days) {
+                val records = nomsByDay[d].orEmpty()
+                val nomText = if (records.isEmpty()) {
+                    "无提名"
+                } else {
+                    records.joinToString("；") { r ->
+                        val voters = if (r.yesVoters.isEmpty()) {
+                            "无人赞成"
+                        } else {
+                            "${r.yesVoters.sorted().joinToString(",")}号赞成"
+                        }
+                        val flags = buildList {
+                            if (r.putOnBlock) add("待处决")
+                            if (r.virginTriggered) add("贞洁者触发")
+                            if (r.witchKilledNominator) add("女巫诅咒死")
+                        }.joinToString("·")
+                        val flagSuffix = if (flags.isNotEmpty()) "→$flags" else ""
+                        "${r.nominatorSeat}提${r.nomineeSeat}(${r.yesVoters.size}/${r.requiredVotes}票: $voters$flagSuffix)"
+                    }
+                }
+                val duskNote = duskByDay[d]?.let { " ｜ 黄昏：$it" }.orEmpty()
+                appendLine("- D$d：$nomText$duskNote")
+            }
+            if (!game.phase.isNight && !game.isFinished && game.onTheBlockSeat != null) {
+                appendLine("- 今日当前待处决席：${game.onTheBlockSeat}号（${game.onTheBlockVotes}票）")
+            }
+            appendLine()
+        }
     }
 
     internal data class PublicRoleClaim(
