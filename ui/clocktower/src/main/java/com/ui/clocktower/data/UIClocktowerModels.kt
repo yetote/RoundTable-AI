@@ -123,6 +123,11 @@ data class UIClocktowerRecord(
     val withHuman: Boolean,
 )
 
+data class UIClocktowerNotice(
+    val text: String,
+    val error: Boolean = false,
+)
+
 data class UIClocktowerOption(
     val key: String,
     val label: String,

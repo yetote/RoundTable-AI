@@ -1,6 +1,8 @@
 package com.feature.clocktower.route
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -11,6 +13,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -26,6 +29,7 @@ import com.feature.clocktower.engine.ClocktowerHumanRequest
 import com.feature.clocktower.engine.ClocktowerMessage
 import com.feature.clocktower.engine.ClocktowerMsgKind
 import com.feature.clocktower.engine.ClocktowerTable
+import com.feature.clocktower.export.ClocktowerExport
 import com.feature.clocktower.game.ClocktowerPhase
 import com.feature.clocktower.game.ClocktowerRole
 import com.feature.clocktower.game.ClocktowerScript
@@ -51,6 +55,7 @@ import com.ui.clocktower.data.UIClocktowerLiveBubble
 import com.ui.clocktower.data.UIClocktowerManualCheck
 import com.ui.clocktower.data.UIClocktowerManualDeal
 import com.ui.clocktower.data.UIClocktowerNominationEntry
+import com.ui.clocktower.data.UIClocktowerNotice
 import com.ui.clocktower.data.UIClocktowerOption
 import com.ui.clocktower.data.UIClocktowerPace
 import com.ui.clocktower.data.UIClocktowerParticipationMode
@@ -70,6 +75,7 @@ import com.ui.clocktower.data.UIClocktowerWaiting
 import com.ui.clocktower.data.UIClocktowerWhisperPair
 import com.ui.clocktower.data.formatClocktowerSpent
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -93,6 +99,7 @@ fun ClocktowerRoute(
     val state by viewModel.state.collectAsState()
     val retryPrompt by viewModel.retryPrompt.collectAsState()
     val historyError by viewModel.historyError.collectAsState()
+    val notice by viewModel.notice.collectAsState()
     val recast by viewModel.recast.collectAsState()
     val setupError by viewModel.setupError.collectAsState()
     val recordView by viewModel.recordView.collectAsState()
@@ -129,6 +136,30 @@ fun ClocktowerRoute(
     var showPaceSheet by remember { mutableStateOf(false) }
     var paceInitialTab by remember { mutableIntStateOf(0) }
     var swappingSeat by remember { mutableStateOf<Int?>(null) }
+    val exportScope = rememberCoroutineScope()
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) viewModel.importGame(uri)
+    }
+
+    fun exportRecord(id: String, markdown: Boolean) {
+        exportScope.launch {
+            val loaded = viewModel.readSnapshot(id)
+            if (loaded == null) {
+                viewModel.notify("这一局的存档读不出来，可能已经损坏", error = true)
+                return@launch
+            }
+            val (snap, createdAt) = loaded
+            if (markdown) {
+                val modelByFriendId = friends.associate { it.id to it.model }
+                val review = mapReviewState(id, snap.table, userAvatarPath, modelByFriendId)
+                ClocktowerExport.shareMarkdown(context, review)
+            } else {
+                ClocktowerExport.shareGame(context, snap, id, createdAt)
+            }
+        }
+    }
 
     LaunchedEffect(Unit) { viewModel.refresh() }
     LaunchedEffect(launchSetupSignal) {
@@ -212,12 +243,17 @@ fun ClocktowerRoute(
                 },
                 error = historyError,
                 recast = uiRecast,
+                notice = notice?.let { UIClocktowerNotice(text = it.text, error = it.error) },
                 onBack = onExit,
                 onNewGame = { nav = ClocktowerNav.Setup },
                 onResume = { id ->
                     pendingEnter = true
                     viewModel.resumeGame(id)
                 },
+                onExportGame = { id -> exportRecord(id, markdown = false) },
+                onExportMarkdown = { id -> exportRecord(id, markdown = true) },
+                onImport = { importLauncher.launch(arrayOf("*/*")) },
+                onClearNotice = viewModel::clearNotice,
                 onSwapSeats = { swaps ->
                     val gid = recast?.gameId ?: return@UIClocktowerHistoryScreen
                     pendingEnter = true
@@ -518,9 +554,14 @@ fun ClocktowerRoute(
                 return
             }
             val modelByFriendId = remember(friends) { friends.associate { it.id to it.model } }
+            val review = remember(rec, userAvatarPath, modelByFriendId) {
+                mapReviewState(rec.id, rec.table, userAvatarPath, modelByFriendId)
+            }
             UIClocktowerReviewScreen(
-                review = mapReviewState(rec.id, rec.table, userAvatarPath, modelByFriendId),
+                review = review,
                 onBack = handleBack,
+                onExportMarkdown = { ClocktowerExport.shareMarkdown(context, review) },
+                onExportGame = { exportRecord(rec.id, markdown = false) },
             )
         }
     }

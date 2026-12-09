@@ -62,6 +62,7 @@ import com.ui.common.UIAvatar
 import com.ui.common.UIMarkdownText
 import com.ui.common.pageInsetsBottom
 import com.ui.common.pageInsetsTop
+import com.ui.common.table.UITableExportDialog
 import com.ui.common.table.UITableTokens
 import com.ui.common.theme.UIFieldFill
 import com.ui.common.theme.UIFriendBarDividerColor
@@ -195,12 +196,15 @@ internal fun groupClocktowerReviewBubbles(
 fun UIClocktowerReviewScreen(
     review: UIClocktowerReviewState,
     onBack: () -> Unit,
+    onExportMarkdown: (() -> Unit)? = null,
+    onExportGame: (() -> Unit)? = null,
 ) {
     var reviewTab by rememberSaveable { mutableIntStateOf(0) }
     var scopeFilter by rememberSaveable { mutableIntStateOf(0) }
     var filterSeat by rememberSaveable { mutableStateOf<Int?>(null) }
     var roleScope by rememberSaveable { mutableStateOf(ClocktowerReviewRoleScope.ALL) }
     var inspectingSeat by remember { mutableStateOf<UIClocktowerSeat?>(null) }
+    var exportChoice by remember { mutableStateOf(false) }
     val seatByNum = remember(review.seats) { review.seats.associateBy { it.seat } }
     val inPlayCount = remember(review.roleAbilities) { review.roleAbilities.count { it.isInPlay } }
     val outOfPlayCount = remember(review.roleAbilities, inPlayCount) { review.roleAbilities.size - inPlayCount }
@@ -233,7 +237,28 @@ fun UIClocktowerReviewScreen(
                 title = "复盘",
                 subtitle = "${review.scriptTitle} · 魔典与全视角对白都在这儿",
                 onBack = onBack,
-            )
+            ) {
+                val hasExport = onExportMarkdown != null || onExportGame != null
+                if (hasExport) {
+                    val label = if (onExportMarkdown != null && onExportGame == null) "导出 MD" else "导出"
+                    Text(
+                        text = label,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(UIRadiusControl))
+                            .clickable {
+                                if (onExportMarkdown != null && onExportGame != null) {
+                                    exportChoice = true
+                                } else {
+                                    (onExportMarkdown ?: onExportGame)?.invoke()
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = UIFriendBarTagTextBlue,
+                    )
+                }
+            }
 
             UIUnderlineTabs(
                 tabs = listOf(
@@ -452,6 +477,26 @@ fun UIClocktowerReviewScreen(
                 seat = seat,
                 bubbles = review.bubbles.filter { it.seat == seat.seat },
                 onDismiss = { inspectingSeat = null },
+            )
+        }
+
+        if (exportChoice) {
+            UITableExportDialog(
+                gameBadge = "CTWG",
+                gameExtension = "ctwg",
+                onDismiss = { exportChoice = false },
+                onMarkdown = onExportMarkdown?.let { action ->
+                    {
+                        exportChoice = false
+                        action()
+                    }
+                },
+                onGame = onExportGame?.let { action ->
+                    {
+                        exportChoice = false
+                        action()
+                    }
+                },
             )
         }
     }

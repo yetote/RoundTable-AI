@@ -1,6 +1,7 @@
 package com.feature.clocktower.vm
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.core.ai.entity.IAI
@@ -24,16 +25,21 @@ import com.core.tts.CloudSpeechEngine
 import com.core.tts.SpeechEngine
 import com.feature.clocktower.engine.ClocktowerController
 import com.feature.clocktower.engine.ClocktowerSeatAgent
+import com.feature.clocktower.engine.ClocktowerSnapshot
 import com.feature.clocktower.engine.ClocktowerTable
 import com.feature.clocktower.engine.ClocktowerUiState
+import com.feature.clocktower.game.ClocktowerGame
 import com.feature.clocktower.game.ClocktowerPlayer
 import com.feature.clocktower.game.ClocktowerRole
 import com.feature.clocktower.game.ClocktowerScript
 import com.feature.clocktower.game.ClocktowerSeatProfile
 import com.feature.clocktower.game.ClocktowerSetupRules
 import com.feature.clocktower.game.SELF_PLAYER_ID
+import com.feature.clocktower.store.ClocktowerGameFile
 import com.feature.clocktower.store.ClocktowerGameSummary
 import com.feature.clocktower.store.ClocktowerStore
+import java.io.ByteArrayOutputStream
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -51,6 +57,11 @@ import kotlinx.coroutines.withContext
 data class ClocktowerRecordView(
     val id: String,
     val table: ClocktowerTable,
+)
+
+data class ClocktowerNotice(
+    val text: String,
+    val error: Boolean = false,
 )
 
 data class ClocktowerRecastSeat(
@@ -170,6 +181,9 @@ class ClocktowerViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _historyError = MutableStateFlow<String?>(null)
     val historyError: StateFlow<String?> = _historyError.asStateFlow()
+
+    private val _notice = MutableStateFlow<ClocktowerNotice?>(null)
+    val notice: StateFlow<ClocktowerNotice?> = _notice.asStateFlow()
 
     private val _setupError = MutableStateFlow<String?>(null)
     val setupError: StateFlow<String?> = _setupError.asStateFlow()
@@ -514,6 +528,97 @@ class ClocktowerViewModel(application: Application) : AndroidViewModel(applicati
 
     fun clearRecast() {
         _recast.value = null
+    }
+
+    fun clearNotice() {
+        _notice.value = null
+    }
+
+    fun notify(text: String, error: Boolean = false) {
+        _notice.value = ClocktowerNotice(text = text, error = error)
+    }
+
+    suspend fun readSnapshot(id: String): Pair<ClocktowerSnapshot, Long>? {
+        leaveSaveJob?.join()
+        val snap = store.load(id) ?: return null
+        val createdAt = runCatching { store.summaries().firstOrNull { it.id == id }?.createdAt }.getOrNull()
+            ?: System.currentTimeMillis()
+        return snap to createdAt
+    }
+
+    fun importGame(uri: Uri) {
+        viewModelScope.launch {
+            _notice.value = null
+            _historyError.value = null
+            val text = withContext(Dispatchers.IO) {
+                runCatching { readImportText(uri) }
+            }.getOrElse { err ->
+                _notice.value = ClocktowerNotice("这个文件读不出来：${err.message ?: "没有读取权限"}", error = true)
+                return@launch
+            }
+            when (val read = ClocktowerGameFile.read(text)) {
+                is ClocktowerGameFile.Read.Rejected ->
+                    _notice.value = ClocktowerNotice(read.reason, error = true)
+
+                is ClocktowerGameFile.Read.Ok -> {
+                    val gameFile = read.game
+                    val (id, copied) = resolveImportId(gameFile.id)
+                    val createdAt = gameFile.createdAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+                    val snap = gameFile.snapshot
+                    runCatching {
+                        store.save(
+                            id = id,
+                            table = snap.table,
+                            createdAt = createdAt,
+                            customPrompt = snap.customPrompt,
+                            limitName = snap.limitName,
+                            thinkingOff = snap.thinkingOff,
+                        )
+                    }.onFailure { err ->
+                        _notice.value = ClocktowerNotice("写入存档失败：${err.message ?: "存储空间不足"}", error = true)
+                        return@launch
+                    }
+                    refreshSummaries()
+                    _notice.value = ClocktowerNotice(buildImportMessage(snap.table.game, copied))
+                }
+            }
+        }
+    }
+
+    private fun readImportText(uri: Uri): String {
+        val resolver = getApplication<Application>().contentResolver
+        val stream = resolver.openInputStream(uri)
+            ?: throw IllegalStateException("拿不到文件内容")
+        val maxImportBytes = 8 * 1024 * 1024
+        stream.use { input ->
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                out.write(buffer, 0, n)
+                if (out.size() > maxImportBytes) {
+                    throw IllegalStateException("文件超过 8MB，不像是一局对局")
+                }
+            }
+            return out.toString("UTF-8")
+        }
+    }
+
+    private suspend fun resolveImportId(preferred: String): Pair<String, Boolean> {
+        val base = preferred.ifBlank { UUID.randomUUID().toString() }
+        if (store.load(base) == null) return base to false
+        var n = 2
+        while (store.load("$base-import$n") != null) n++
+        return "$base-import$n" to true
+    }
+
+    private fun buildImportMessage(game: ClocktowerGame, copied: Boolean): String {
+        val shape = "${game.script.zhName} · ${game.players.size} 人局 · 第 ${game.day} 天" +
+            if (game.isFinished) "结束" else "，还没打完"
+        val head = if (copied) "这一局列表里已经有了，已另存一份：" else "已导入："
+        val tail = if (game.isFinished) "" else "。要接着打，参与的 AI 角色得都在这台手机上"
+        return head + shape + tail
     }
 
     fun openRecord(id: String) {

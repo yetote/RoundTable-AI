@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -46,9 +47,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ui.clocktower.data.UIClocktowerNotice
 import com.ui.clocktower.data.UIClocktowerRecord
 import com.ui.common.pageInsetsBottom
 import com.ui.common.pageInsetsTop
+import com.ui.common.table.UITableExportDialog
 import com.ui.common.table.UITableRecast
 import com.ui.common.table.UITableRecastDialog
 import com.ui.common.table.UITableTokens
@@ -75,9 +78,14 @@ fun UIClocktowerHistoryScreen(
     records: List<UIClocktowerRecord>,
     error: String?,
     recast: UITableRecast? = null,
+    notice: UIClocktowerNotice? = null,
     onBack: () -> Unit,
     onNewGame: () -> Unit,
     onResume: (String) -> Unit,
+    onExportGame: (String) -> Unit = {},
+    onExportMarkdown: (String) -> Unit = {},
+    onImport: (() -> Unit)? = null,
+    onClearNotice: () -> Unit = {},
     onSwapSeats: (Map<Int, String>) -> Unit = {},
     onDismissRecast: () -> Unit = {},
     onOpenReview: (String) -> Unit,
@@ -88,12 +96,25 @@ fun UIClocktowerHistoryScreen(
     val unfinished = remember(records) { records.filter { !it.finished } }
     val finished = remember(records) { records.filter { it.finished } }
     var pendingDelete by remember { mutableStateOf<UIClocktowerRecord?>(null) }
+    var exportTarget by remember { mutableStateOf<UIClocktowerRecord?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     var recastOpen by remember(recast?.gameId, recast?.seats) { mutableStateOf(recast != null) }
 
     UIGradientBackground(modifier = Modifier.pageInsetsTop()) {
         Column(modifier = Modifier.fillMaxSize()) {
             UITopBar(title = "血染钟楼", subtitle = "暗流涌动 / 黯月初升 / 梦陨春宵", onBack = onBack) {
+                if (onImport != null) {
+                    Text(
+                        text = "导入",
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(UIRadiusControl))
+                            .clickable { onImport() }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = UIFriendBarTagTextBlue,
+                    )
+                }
                 if (records.isNotEmpty()) {
                     Text(
                         text = "${records.size} 局",
@@ -111,6 +132,14 @@ fun UIClocktowerHistoryScreen(
                     actionLabel = if (recast != null) "换人" else null,
                     onAction = { recastOpen = true },
                     onDismiss = onDismissError,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+            if (notice != null) {
+                ClocktowerNoticeStrip(
+                    text = notice.text,
+                    tint = if (notice.error) UIFriendBarRed else UIFriendBarTagTextBlue,
+                    onDismiss = onClearNotice,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
@@ -133,6 +162,7 @@ fun UIClocktowerHistoryScreen(
                             ClocktowerResumeCard(
                                 record = rec,
                                 onResume = { onResume(rec.id) },
+                                onExport = { onExportGame(rec.id) },
                                 onDiscard = { pendingDelete = rec },
                             )
                         }
@@ -167,6 +197,7 @@ fun UIClocktowerHistoryScreen(
                                     ClocktowerFinishedRow(
                                         record = rec,
                                         onOpen = { onOpenReview(rec.id) },
+                                        onExport = { exportTarget = rec },
                                         onDelete = { pendingDelete = rec },
                                     )
                                 }
@@ -230,6 +261,22 @@ fun UIClocktowerHistoryScreen(
             onDismiss = {
                 recastOpen = false
                 onDismissRecast()
+            },
+        )
+    }
+
+    exportTarget?.let { rec ->
+        UITableExportDialog(
+            gameBadge = "CTWG",
+            gameExtension = "ctwg",
+            onDismiss = { exportTarget = null },
+            onMarkdown = {
+                exportTarget = null
+                onExportMarkdown(rec.id)
+            },
+            onGame = {
+                exportTarget = null
+                onExportGame(rec.id)
             },
         )
     }
@@ -322,6 +369,7 @@ private fun ClocktowerSectionHeader(
 private fun ClocktowerResumeCard(
     record: UIClocktowerRecord,
     onResume: () -> Unit,
+    onExport: () -> Unit,
     onDiscard: () -> Unit,
 ) {
     val cardShape = RoundedCornerShape(UIRadiusCard)
@@ -387,6 +435,14 @@ private fun ClocktowerResumeCard(
                     color = Color.White.copy(alpha = 0.80f),
                 )
             }
+            IconButton(onClick = onExport, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    imageVector = Icons.Filled.IosShare,
+                    contentDescription = "导出这一局",
+                    tint = Color.White.copy(alpha = 0.88f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
             IconButton(onClick = onDiscard, modifier = Modifier.size(34.dp)) {
                 Icon(
                     imageVector = Icons.Filled.DeleteOutline,
@@ -433,6 +489,7 @@ private fun ClocktowerResumeCard(
 private fun ClocktowerFinishedRow(
     record: UIClocktowerRecord,
     onOpen: () -> Unit,
+    onExport: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val winner = record.winnerLabel ?: "已结束"
@@ -478,6 +535,14 @@ private fun ClocktowerFinishedRow(
                 text = "$modeTag · ${record.updatedAtText}",
                 fontSize = 12.sp,
                 color = UIFriendBarItemSubtitleColor,
+            )
+        }
+        IconButton(onClick = onExport, modifier = Modifier.size(32.dp)) {
+            Icon(
+                imageVector = Icons.Filled.IosShare,
+                contentDescription = "导出这一局",
+                tint = UIFriendBarItemMetaColor,
+                modifier = Modifier.size(18.dp),
             )
         }
         IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
