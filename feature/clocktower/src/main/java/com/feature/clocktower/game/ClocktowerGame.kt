@@ -669,6 +669,21 @@ data class ClocktowerGame(
         reasonTag: String,
         random: Random = Random.Default,
         deferSweetheartDrunk: Boolean = false,
+    ): ClocktowerGame = applyStorytellerRuleExecution(
+        targetSeat = targetSeat,
+        reason = reasonTag,
+        isMadness = true,
+        random = random,
+        deferSweetheartDrunk = deferSweetheartDrunk,
+    )
+
+    /** 说书人在白天任意时刻处决违反游戏规则或疯狂限制的存活玩家，并按规则消耗今日处决推进至黄昏/入夜。 */
+    fun applyStorytellerRuleExecution(
+        targetSeat: Int,
+        reason: String,
+        isMadness: Boolean = false,
+        random: Random = Random.Default,
+        deferSweetheartDrunk: Boolean = false,
     ): ClocktowerGame {
         val target = findPlayer(targetSeat) ?: return this
         if (!target.alive) return this
@@ -676,10 +691,25 @@ data class ClocktowerGame(
             onTheBlockSeat = targetSeat,
             onTheBlockVotes = requiredVotesToExecute,
             executedToday = false,
-        ).settleDuskAndAdvanceNight(random = random, deferSweetheartDrunk = deferSweetheartDrunk)
-        // 如果结算已直接结束游戏，保留结束状态；若推进了夜晚则仍允许当天剩余收尾（还原 day/phase? No: in official SnV madness execution counts as day's execution and moves to dusk/night! Or mark publicHistory clearly）
+            activeVote = null,
+            whisperCheckpoint = null,
+            dayPublicDiscussionDone = false,
+            dayPublicCompletedActions = emptySet(),
+            publicPendingMentionsToday = emptyList(),
+        ).settleDuskAndAdvanceNight(
+            random = random,
+            pacifistSaveOverride = false,
+            deferSweetheartDrunk = deferSweetheartDrunk,
+        )
+        val cleanReason = reason.trim()
+        val notice = if (isMadness) {
+            "【说书人疯狂处决 · ${cleanReason.ifEmpty { "疯狂" }}】$targetSeat 号违背疯狂限制，被说书人当场处决。"
+        } else {
+            val because = if (cleanReason.isNotEmpty()) "因「$cleanReason」" else "因违反游戏规则"
+            "【说书人违规处决】$targetSeat 号${because}被说书人当场处决。"
+        }
         return afterExec.copy(
-            publicHistory = afterExec.publicHistory + "【说书人疯狂处决 · $reasonTag】$targetSeat 号违背疯狂限制，被说书人当场处决。",
+            publicHistory = afterExec.publicHistory + notice,
         )
     }
 

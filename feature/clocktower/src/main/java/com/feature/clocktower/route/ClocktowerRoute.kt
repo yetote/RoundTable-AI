@@ -489,6 +489,8 @@ fun ClocktowerRoute(
                     onAdvancePhase = viewModel::advancePhaseEarly,
                     onSendOpenPublicSpeech = viewModel::sendOpenPublicSpeech,
                     onFirePublicSlayerShot = viewModel::firePublicSlayerShot,
+                    onStorytellerAnnounce = viewModel::sendStorytellerAnnouncement,
+                    onStorytellerExecute = viewModel::executeStorytellerRuleViolation,
                 )
                 if (showPaceSheet) {
                     val pace = buildClocktowerPace(
@@ -903,6 +905,15 @@ private fun mapTableState(
     } else {
         emptyList()
     }
+    val canStorytellerLiveControl = running && !finished &&
+        game.humanStoryteller &&
+        !game.phase.isNight &&
+        game.phase != ClocktowerPhase.DUSK_EXECUTION
+    val storytellerExecTargets = if (canStorytellerLiveControl) {
+        uiSeats.filter { it.alive }
+    } else {
+        emptyList()
+    }
 
     return UIClocktowerTableState(
         gameId = gameId,
@@ -932,6 +943,8 @@ private fun mapTableState(
         canAdvancePhase = canAdvancePhase,
         canSlayerShootInPublic = canSlayerShootInPublic,
         slayerTargets = slayerTargets,
+        canStorytellerLiveControl = canStorytellerLiveControl,
+        storytellerExecTargets = storytellerExecTargets,
         seats = uiSeats,
         bubbles = uiBubbles,
         live = liveBubble,

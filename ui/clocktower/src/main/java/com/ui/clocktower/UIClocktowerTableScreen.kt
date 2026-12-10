@@ -57,6 +57,8 @@ fun UIClocktowerTableScreen(
     onAdvancePhase: (() -> Unit)? = null,
     onSendOpenPublicSpeech: ((String) -> Unit)? = null,
     onFirePublicSlayerShot: ((Int) -> Unit)? = null,
+    onStorytellerAnnounce: ((String) -> Unit)? = null,
+    onStorytellerExecute: ((targetSeat: Int, reason: String) -> Unit)? = null,
 ) {
     val appDark = UIIsDarkTheme
     val tableTime = when {
@@ -256,6 +258,20 @@ fun UIClocktowerTableScreen(
                             onSubmitVote = onSubmitVote,
                             onSubmitWhisperReply = onSubmitWhisperReply ?: {},
                             onSubmitText = onSubmitText,
+                        )
+                    }
+                    state.canStorytellerLiveControl -> {
+                        ClocktowerStorytellerLiveDock(
+                            state = state,
+                            night = night,
+                            textColor = textColor,
+                            dimColor = dimColor,
+                            surface = glassSurface,
+                            draft = dayDraft,
+                            onDraftChange = onDayDraftChange,
+                            onSendAnnouncement = onStorytellerAnnounce ?: {},
+                            onExecuteRuleViolation = onStorytellerExecute ?: { _, _ -> },
+                            onAdvancePhase = onAdvancePhase,
                         )
                     }
                     state.phaseLabel == "广场公聊" && state.running && onAdvancePhase != null -> {

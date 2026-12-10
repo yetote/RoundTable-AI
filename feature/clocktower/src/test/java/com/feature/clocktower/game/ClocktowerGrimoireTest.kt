@@ -1310,4 +1310,38 @@ class ClocktowerGrimoireTest {
         assertEquals(4, humanPlayer.seat)
         assertEquals(ClocktowerRole.EMPATH, humanPlayer.trueRole)
     }
+
+    @Test
+    fun `说书人随时违规处决会消耗今日处决并清理阶段检查点且防涡流误判无人处决`() {
+        val players = listOf(
+            ClocktowerPlayer(1, "f1", "甲", trueRole = ClocktowerRole.SAVANT),
+            ClocktowerPlayer(2, "f2", "乙", trueRole = ClocktowerRole.CLOCKMAKER),
+            ClocktowerPlayer(3, "f3", "丙", trueRole = ClocktowerRole.ARTIST),
+            ClocktowerPlayer(4, "f4", "丁", trueRole = ClocktowerRole.WITCH),
+            ClocktowerPlayer(5, "f5", "戊", trueRole = ClocktowerRole.VORTEX),
+        )
+        val game = ClocktowerGame(
+            day = 1,
+            phase = ClocktowerPhase.DAY_PUBLIC,
+            players = players,
+            script = ClocktowerScript.SECTS_AND_VIOLETS,
+            humanStoryteller = true,
+            dayPublicCompletedActions = setOf("artist"),
+            publicPendingMentionsToday = listOf(3),
+        )
+        val after = game.applyStorytellerRuleExecution(
+            targetSeat = 2,
+            reason = "场外泄密",
+            isMadness = false,
+            random = Random(1),
+        )
+        assertFalse("被说书人当场处决的玩家应死亡", after.player(2).alive)
+        assertFalse("仍有涡流存活且仅死1名好人，应消耗当日处决进入第2夜而非触发涡流无人处决胜", after.isFinished)
+        assertEquals(ClocktowerPhase.OTHER_NIGHT, after.phase)
+        assertEquals(2, after.day)
+        assertTrue(after.executedToday)
+        assertTrue(after.dayPublicCompletedActions.isEmpty())
+        assertTrue(after.publicPendingMentionsToday.isEmpty())
+        assertTrue(after.publicHistory.any { it.contains("【说书人违规处决】2 号因「场外泄密」被说书人当场处决") })
+    }
 }

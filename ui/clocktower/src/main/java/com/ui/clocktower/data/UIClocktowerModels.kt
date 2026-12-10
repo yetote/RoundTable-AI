@@ -443,6 +443,8 @@ data class UIClocktowerTableState(
     val canAdvancePhase: Boolean = false,
     val canSlayerShootInPublic: Boolean = false,
     val slayerTargets: List<UIClocktowerSeat> = emptyList(),
+    val canStorytellerLiveControl: Boolean = false,
+    val storytellerExecTargets: List<UIClocktowerSeat> = emptyList(),
     val seats: List<UIClocktowerSeat>,
     val bubbles: List<UIClocktowerBubble>,
     val live: UIClocktowerLiveBubble?,

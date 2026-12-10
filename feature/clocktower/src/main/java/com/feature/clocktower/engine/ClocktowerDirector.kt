@@ -207,9 +207,11 @@ class ClocktowerDirector(
 
     private suspend fun runPhaseInterruptible(
         deadlineMs: Long?,
+        cancelOnAdvance: Boolean = true,
         block: suspend () -> Unit,
     ) {
         val startEpoch = controls?.advanceEpoch?.value
+        val startRuleExecEpoch = controls?.storytellerExecEpoch?.value
         try {
             coroutineScope {
                 val workJob = launch { block() }
@@ -221,15 +223,24 @@ class ClocktowerDirector(
                             workJob.cancel()
                         }
                     }
-                    val advanceJob = controls?.let { ctrl ->
+                    val advanceJob = if (cancelOnAdvance) {
+                        controls?.let { ctrl ->
+                            launch {
+                                ctrl.advanceEpoch.first { it != startEpoch }
+                                workJob.cancel()
+                            }
+                        }
+                    } else null
+                    val execJob = controls?.let { ctrl ->
                         launch {
-                            ctrl.advanceEpoch.first { it != startEpoch }
+                            ctrl.storytellerExecEpoch.first { it != startRuleExecEpoch }
                             workJob.cancel()
                         }
                     }
                     workJob.join()
                     timerJob?.cancel()
                     advanceJob?.cancel()
+                    execJob?.cancel()
                 }
                 workJob.join()
                 watcherJob.cancel()
@@ -2411,6 +2422,78 @@ class ClocktowerDirector(
         return updated
     }
 
+    private suspend fun drainLiveStorytellerAnnouncements(
+        initial: ClocktowerTable,
+        pendingMentions: ArrayDeque<Int>? = null,
+    ): ClocktowerTable {
+        val ctrl = controls ?: return initial
+        val announcements = ctrl.pollStorytellerAnnouncements()
+        if (announcements.isEmpty()) return initial
+        var table = initial
+        val validSeats = table.game.players.map { it.seat }.toSet()
+        for (text in announcements) {
+            if (pendingMentions != null) {
+                extractMentionedSeats(text, validSeats, excludeSeat = -1).forEach { mentioned ->
+                    pendingMentions.addLast(mentioned)
+                }
+                table = table.copy(
+                    game = table.game.copy(publicPendingMentionsToday = pendingMentions.toList()),
+                )
+            }
+            table = table.appendStoryteller("【说书人】$text")
+        }
+        onTranscript(table)
+        return table
+    }
+
+    private suspend fun applyStorytellerRulePenalty(
+        initial: ClocktowerTable,
+        targetSeat: Int,
+        reasonTag: String,
+        isMadness: Boolean,
+        extraCompletedAction: String? = null,
+    ): ClocktowerTable {
+        val deferSweetheart = initial.game.humanStoryteller && storytellerAi != null
+        val executedGame = initial.game.applyStorytellerRuleExecution(
+            targetSeat = targetSeat,
+            reason = reasonTag,
+            isMadness = isMadness,
+            random = random,
+            deferSweetheartDrunk = deferSweetheart,
+        )
+        val nextGame = if (extraCompletedAction != null && !executedGame.isFinished && executedGame.day == initial.game.day) {
+            executedGame.copy(dayPublicCompletedActions = executedGame.dayPublicCompletedActions + extraCompletedAction)
+        } else {
+            executedGame
+        }
+        var updated = ensureHumanSweetheartDrunk(
+            initial.copy(game = nextGame).appendStoryteller(nextGame.publicHistory.last()),
+        )
+        if (updated.game.isFinished && updated.game.winReason != null) {
+            updated = updated.appendStoryteller(updated.game.winReason!!)
+        }
+        onTranscript(updated)
+        return updated
+    }
+
+    private suspend fun drainPendingStorytellerInterventions(
+        initial: ClocktowerTable,
+        pendingMentions: ArrayDeque<Int>? = null,
+    ): ClocktowerTable {
+        var table = drainLiveStorytellerAnnouncements(initial, pendingMentions)
+        val execs = controls?.pollStorytellerRuleExecutions().orEmpty()
+        val firstValid = execs.firstOrNull { !table.game.isFinished && table.game.findPlayer(it.targetSeat)?.alive == true }
+        if (firstValid != null) {
+            table = applyStorytellerRulePenalty(
+                initial = table,
+                targetSeat = firstValid.targetSeat,
+                reasonTag = firstValid.reason,
+                isMadness = false,
+            )
+        }
+        return table
+    }
+
     private suspend fun runWhisperPhase(
         initial: ClocktowerTable,
         onUpdate: suspend (ClocktowerTable) -> Unit,
@@ -2442,6 +2525,9 @@ class ClocktowerDirector(
         runPhaseInterruptible(deadlineMs = null) {
             for (round in startRound..maxRounds) {
                 if (round > startRound && System.currentTimeMillis() >= deadlineMs) break
+                tableMutex.withLock {
+                    table = drainLiveStorytellerAnnouncements(table)
+                }
                 val whisperSeats = table.game.players.map { it.seat }
                 val humanSeats = table.game.players.filter { it.isHuman }.map { it.seat }.toSet()
                 val humanSeat = humanSeats.firstOrNull()
@@ -2791,6 +2877,7 @@ class ClocktowerDirector(
                                         )
                                     }
                                     table = updated
+                                    table = drainLiveStorytellerAnnouncements(table)
                                     onTranscript(table)
                                 }
                                 if (closing) break
@@ -2819,6 +2906,18 @@ class ClocktowerDirector(
         }
 
         onHumanRequest(null)
+        table = drainPendingStorytellerInterventions(table)
+        if (table.game.isFinished || table.game.phase.isNight || table.game.day != day) {
+            table = table.copy(
+                game = table.game.copy(
+                    whisperPairsToday = allPairsToday.distinct(),
+                    whisperRoomsToday = allRoomsToday.distinctBy { it.sorted() },
+                    whisperCheckpoint = null,
+                ),
+            )
+            onUpdate(table)
+            return table
+        }
         table = table.copy(
             game = table.game.copy(
                 phase = ClocktowerPhase.DAY_PUBLIC,
@@ -3145,6 +3244,18 @@ class ClocktowerDirector(
 
         suspend fun drainLiveActions(): Boolean {
             val ctrl = controls ?: return false
+            table = drainLiveStorytellerAnnouncements(table, pendingMentions)
+            val pendingExec = ctrl.pollStorytellerRuleExecutions()
+                .firstOrNull { !table.game.isFinished && table.game.findPlayer(it.targetSeat)?.alive == true }
+            if (pendingExec != null) {
+                table = applyStorytellerRulePenalty(
+                    initial = table,
+                    targetSeat = pendingExec.targetSeat,
+                    reasonTag = pendingExec.reason,
+                    isMadness = false,
+                )
+                return true
+            }
             while (true) {
                 val target = ctrl.pollSlayerShot() ?: break
                 if (applyLiveSlayerShot(target)) return true
@@ -3385,6 +3496,30 @@ class ClocktowerDirector(
                                 break
                             }
                         }
+                        is ClocktowerLiveAction.StorytellerAnnouncement -> {
+                            val aliveSet = table.game.players.map { it.seat }.toSet()
+                            extractMentionedSeats(act.text, aliveSet, excludeSeat = -1).forEach { mentioned ->
+                                pendingMentions.addLast(mentioned)
+                            }
+                            table = table.copy(
+                                game = table.game.copy(publicPendingMentionsToday = pendingMentions.toList()),
+                            ).appendStoryteller("【说书人】${act.text}")
+                            onTranscript(table)
+                        }
+                        is ClocktowerLiveAction.StorytellerRuleExecution -> {
+                            if (!table.game.isFinished && table.game.findPlayer(act.targetSeat)?.alive == true) {
+                                table = applyStorytellerRulePenalty(
+                                    initial = table,
+                                    targetSeat = act.targetSeat,
+                                    reasonTag = act.reason,
+                                    isMadness = false,
+                                )
+                                break
+                            }
+                        }
+                    }
+                    if (table.game.isFinished || table.game.phase.isNight || table.game.day != day) {
+                        break
                     }
                 } else {
                     break
@@ -3498,30 +3633,24 @@ class ClocktowerDirector(
                     val nextActions = table.game.dayPublicCompletedActions + "madness"
                     table = if (execTarget != null) {
                         val reasonTag = if (execTarget == cereSeat) "洗脑师" else "畸形秀演员"
-                        val nextGame = table.game.applyStorytellerMadnessExecution(
-                            execTarget,
-                            reasonTag,
-                            random,
-                            deferSweetheartDrunk = true,
-                        ).copy(dayPublicCompletedActions = nextActions)
-                        ensureHumanSweetheartDrunk(
-                            table.copy(game = nextGame).appendStoryteller(nextGame.publicHistory.last()),
-                        ).let { t ->
-                            if (nextGame.isFinished && nextGame.winReason != null) {
-                                t.appendStoryteller(nextGame.winReason)
-                            } else {
-                                t
-                            }
-                        }
+                        applyStorytellerRulePenalty(
+                            initial = table,
+                            targetSeat = execTarget,
+                            reasonTag = reasonTag,
+                            isMadness = true,
+                            extraCompletedAction = "madness",
+                        )
                     } else {
-                        table.copy(game = table.game.copy(dayPublicCompletedActions = nextActions))
+                        table.copy(game = table.game.copy(dayPublicCompletedActions = nextActions)).also {
+                            onTranscript(it)
+                        }
                     }
-                    onTranscript(table)
                 }
             }
         }
 
         onHumanRequest(null)
+        table = drainPendingStorytellerInterventions(table)
         if (table.game.isFinished || table.game.phase.isNight || table.game.day != day) {
             onUpdate(table)
             return table
@@ -3551,6 +3680,7 @@ class ClocktowerDirector(
         val day = table.game.day
         val totalAliveInitial = table.game.alivePlayers.size.coerceAtLeast(1)
         val nomPhaseEpoch = controls?.advanceEpoch?.value
+        val nomRuleExecEpoch = controls?.storytellerExecEpoch?.value
         var endedByControl = false
 
         suspend fun executeVoteFlow(
@@ -3578,6 +3708,7 @@ class ClocktowerDirector(
             }
 
             if (!voteCp.prosecutionDone) {
+                table = drainLiveStorytellerAnnouncements(table)
                 onProgress(
                     ClocktowerProgress(
                         day = day,
@@ -3695,6 +3826,7 @@ class ClocktowerDirector(
                             createdAt = clock(),
                         ),
                     )
+                    table = drainLiveStorytellerAnnouncements(table)
                     onTranscript(table)
                 }
             }
@@ -3783,86 +3915,101 @@ class ClocktowerDirector(
             }
         }
 
-        // 若从投票中途恢复，先完成当前未结束的那轮投票，再继续后续待提名座位
-        if (table.game.phase == ClocktowerPhase.DAY_VOTE && table.game.activeVote != null) {
-            val active = table.game.activeVote!!
-            executeVoteFlow(active.nominator, active.nominee, active)
+        runPhaseInterruptible(deadlineMs = null, cancelOnAdvance = false) {
+            // 若从投票中途恢复，先完成当前未结束的那轮投票，再继续后续待提名座位
+            if (table.game.phase == ClocktowerPhase.DAY_VOTE && table.game.activeVote != null) {
+                val active = table.game.activeVote!!
+                executeVoteFlow(active.nominator, active.nominee, active)
+            }
+
+            val aliveSeats = table.game.alivePlayers.map { it.seat }
+                .filter { it !in table.game.nominatorsToday }
+
+            for ((idx, nominator) in aliveSeats.withIndex()) {
+                table = drainLiveStorytellerAnnouncements(table)
+                if (table.game.isFinished || table.game.phase.isNight || table.game.day != day) break
+                if (table.game.executedToday || table.game.isExecutionOutcomeLocked()) break
+                if (!table.game.player(nominator).alive) continue
+                if (controls != null && controls.advanceEpoch.value != nomPhaseEpoch) {
+                    endedByControl = true
+                    break
+                }
+                // 官方规则：仅存活玩家可发起提名，但所有尚未被提名过的玩家（含已死亡玩家）均可被提名
+                val availableNominees = table.game.players.filter { it.seat !in table.game.nomineesToday }.map { it.seat }
+                if (availableNominees.isEmpty()) continue
+
+                onProgress(
+                    ClocktowerProgress(
+                        day = day,
+                        phase = ClocktowerPhase.DAY_NOMINATION,
+                        step = idx + 1,
+                        total = aliveSeats.size,
+                        seat = nominator,
+                        note = "自由提名（可不提名）",
+                    ),
+                )
+                val blockHint = table.game.onTheBlockSeat?.let { bSeat ->
+                    "当前 ${bSeat}号暂列待处决席（${table.game.onTheBlockVotes}票），若认同此结果或无更可疑目标请直接填 null 不提名；"
+                } ?: "当天也允许无人提名直接进入平安黄昏（注意若怀疑【涡流】在场则需确保有人被处决）；"
+                val nomDesc = "第 $day 天提名阶段，是否发起提名？（非必选，并非人人都必须提名；没有明显怀疑对象时请直接填 null 不提名。${blockHint}仅存活玩家可提名，每人每天最多一次，存活与已死亡玩家均可被提名）"
+                var nomChoice: DecisionResult<Int?>? = null
+                runPhaseInterruptible(deadlineMs = null) {
+                    if (controls != null && controls.advanceEpoch.value != nomPhaseEpoch) return@runPhaseInterruptible
+                    nomChoice = askSeatTarget(
+                        table, nominator, availableNominees, allowPass = true,
+                        actionDesc = nomDesc,
+                    ) {
+                        ClocktowerHumanRequest.Nomination(nominator, day, ClocktowerPhase.DAY_NOMINATION, availableNominees)
+                    }
+                }
+                if (controls != null && controls.storytellerExecEpoch.value != nomRuleExecEpoch) {
+                    return@runPhaseInterruptible
+                }
+                if (controls != null && controls.advanceEpoch.value != nomPhaseEpoch) {
+                    endedByControl = true
+                    break
+                }
+                val nominee = nomChoice?.value ?: continue
+
+                val nomOutcome = table.game.beginNomination(nominator, nominee, random)
+                table = table.copy(game = nomOutcome.game)
+                if (nomOutcome.witchKilledNominator != null) {
+                    table = table.appendStoryteller("${nomOutcome.witchKilledNominator}号触发【女巫】诅咒，在发起提名时当场死亡！")
+                    onTranscript(table)
+                    if (table.game.isFinished) {
+                        table.game.winReason?.let { reason ->
+                            table = table.appendStoryteller(reason)
+                            onTranscript(table)
+                        }
+                        return@runPhaseInterruptible
+                    }
+                }
+                if (nomOutcome.virginExecutedNominator != null) {
+                    table = table.appendStoryteller(nomOutcome.game.publicHistory.last())
+                    if (table.game.isFinished) {
+                        table.game.winReason?.let { reason ->
+                            table = table.appendStoryteller(reason)
+                        }
+                    }
+                    if (!table.game.isFinished) {
+                        table = table.copy(game = table.game.copy(phase = ClocktowerPhase.DUSK_EXECUTION))
+                    }
+                    onTranscript(table)
+                    return@runPhaseInterruptible
+                }
+
+                executeVoteFlow(nominator, nominee, resumed = null)
+            }
         }
 
-        val aliveSeats = table.game.alivePlayers.map { it.seat }
-            .filter { it !in table.game.nominatorsToday }
-
-        for ((idx, nominator) in aliveSeats.withIndex()) {
-            if (table.game.isFinished || table.game.executedToday || table.game.isExecutionOutcomeLocked()) break
-            if (!table.game.player(nominator).alive) continue
-            if (controls != null && controls.advanceEpoch.value != nomPhaseEpoch) {
-                endedByControl = true
-                break
+        onHumanRequest(null)
+        table = drainPendingStorytellerInterventions(table)
+        if (table.game.isFinished || table.game.phase.isNight || table.game.day != day || table.game.phase == ClocktowerPhase.DUSK_EXECUTION) {
+            if (table.game.activeVote != null) {
+                table = table.copy(game = table.game.copy(activeVote = null))
             }
-            // 官方规则：仅存活玩家可发起提名，但所有尚未被提名过的玩家（含已死亡玩家）均可被提名
-            val availableNominees = table.game.players.filter { it.seat !in table.game.nomineesToday }.map { it.seat }
-            if (availableNominees.isEmpty()) continue
-
-            onProgress(
-                ClocktowerProgress(
-                    day = day,
-                    phase = ClocktowerPhase.DAY_NOMINATION,
-                    step = idx + 1,
-                    total = aliveSeats.size,
-                    seat = nominator,
-                    note = "自由提名（可不提名）",
-                ),
-            )
-            val blockHint = table.game.onTheBlockSeat?.let { bSeat ->
-                "当前 ${bSeat}号暂列待处决席（${table.game.onTheBlockVotes}票），若认同此结果或无更可疑目标请直接填 null 不提名；"
-            } ?: "当天也允许无人提名直接进入平安黄昏（注意若怀疑【涡流】在场则需确保有人被处决）；"
-            val nomDesc = "第 $day 天提名阶段，是否发起提名？（非必选，并非人人都必须提名；没有明显怀疑对象时请直接填 null 不提名。${blockHint}仅存活玩家可提名，每人每天最多一次，存活与已死亡玩家均可被提名）"
-            var nomChoice: DecisionResult<Int?>? = null
-            runPhaseInterruptible(deadlineMs = null) {
-                if (controls != null && controls.advanceEpoch.value != nomPhaseEpoch) return@runPhaseInterruptible
-                nomChoice = askSeatTarget(
-                    table, nominator, availableNominees, allowPass = true,
-                    actionDesc = nomDesc,
-                ) {
-                    ClocktowerHumanRequest.Nomination(nominator, day, ClocktowerPhase.DAY_NOMINATION, availableNominees)
-                }
-            }
-            if (controls != null && controls.advanceEpoch.value != nomPhaseEpoch) {
-                endedByControl = true
-                break
-            }
-            val nominee = nomChoice?.value ?: continue
-
-            val nomOutcome = table.game.beginNomination(nominator, nominee, random)
-            table = table.copy(game = nomOutcome.game)
-            if (nomOutcome.witchKilledNominator != null) {
-                table = table.appendStoryteller("${nomOutcome.witchKilledNominator}号触发【女巫】诅咒，在发起提名时当场死亡！")
-                onTranscript(table)
-                if (table.game.isFinished) {
-                    table.game.winReason?.let { reason ->
-                        table = table.appendStoryteller(reason)
-                        onTranscript(table)
-                    }
-                    onUpdate(table)
-                    return table
-                }
-            }
-            if (nomOutcome.virginExecutedNominator != null) {
-                table = table.appendStoryteller(nomOutcome.game.publicHistory.last())
-                if (table.game.isFinished) {
-                    table.game.winReason?.let { reason ->
-                        table = table.appendStoryteller(reason)
-                    }
-                }
-                if (!table.game.isFinished) {
-                    table = table.copy(game = table.game.copy(phase = ClocktowerPhase.DUSK_EXECUTION))
-                }
-                onTranscript(table)
-                onUpdate(table)
-                return table
-            }
-
-            executeVoteFlow(nominator, nominee, resumed = null)
+            onUpdate(table)
+            return table
         }
 
         if (endedByControl) {

@@ -802,6 +802,14 @@ class ClocktowerViewModel(application: Application) : AndroidViewModel(applicati
         controller.liveControls.fireSlayerShot(targetSeat)
     }
 
+    fun sendStorytellerAnnouncement(text: String) {
+        controller.liveControls.sendStorytellerAnnouncement(text)
+    }
+
+    fun executeStorytellerRuleViolation(targetSeat: Int, reason: String) {
+        controller.liveControls.executeStorytellerRuleViolation(targetSeat, reason)
+    }
+
     fun advancePhaseEarly() {
         controller.liveControls.advancePhase()
     }

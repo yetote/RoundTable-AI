@@ -4098,4 +4098,125 @@ class ClocktowerDirectorTest {
         assertFalse("第4次提名投出8号后，涡流不应在首日无处决直接获胜", endTable.game.isFinished)
         assertFalse("8号邪恶双子应已被黄昏处决", endTable.game.player(8).alive)
     }
+
+    @Test
+    fun `说书人白天可随时发送插话公告并随时打断当前阶段当场处决违规玩家`() = runBlocking {
+        val players = listOf(
+            ClocktowerPlayer(1, "f1", "甲", trueRole = ClocktowerRole.SAVANT),
+            ClocktowerPlayer(2, "f2", "乙", trueRole = ClocktowerRole.ARTIST),
+            ClocktowerPlayer(3, "f3", "丙", trueRole = ClocktowerRole.MUTANT),
+            ClocktowerPlayer(4, "f4", "丁", trueRole = ClocktowerRole.WITCH),
+            ClocktowerPlayer(5, "f5", "戊", trueRole = ClocktowerRole.VORTEX),
+        )
+        val liveControls = ClocktowerLiveControls()
+        val firstSpeakerStarted = CompletableDeferred<Unit>()
+        val secondTurnGate = CompletableDeferred<Unit>()
+        val stPassthrough = object : IAI {
+            override var brandName = "ST"
+            override var company = "ST"
+            override var modelSet = mutableSetOf<String>()
+            override suspend fun requestModel() = Unit
+            @Suppress("DEPRECATION")
+            override suspend fun chat(message: String, model: String) = ""
+            override suspend fun chat(
+                messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+            ): String = messages.lastOrNull()?.content.orEmpty()
+        }
+        val agents = players.associate { p ->
+            p.seat to ClocktowerSeatAgent(
+                p.friendId,
+                "mock",
+                false,
+                object : IAI {
+                    override var brandName = "AI"
+                    override var company = "AI"
+                    override var modelSet = mutableSetOf<String>()
+                    override val supportsJsonMode = true
+                    override suspend fun requestModel() = Unit
+                    @Suppress("DEPRECATION")
+                    override suspend fun chat(message: String, model: String) = ""
+                    override suspend fun chat(
+                        messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                        enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+                    ): String {
+                        val lastUser = messages.lastOrNull()?.content.orEmpty()
+                        if (!jsonMode && !systemPrompt.orEmpty().contains("【输出要求】")) {
+                            if (lastUser.contains("艺术家")) return "跳过"
+                            return "${p.seat}号发言。"
+                        }
+                        return """{"target":null,"reason":"略"}"""
+                    }
+
+                    override fun chatStream(
+                        messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                        enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+                    ): Flow<ChatDelta> = flow {
+                        val lastUser = messages.lastOrNull()?.content.orEmpty()
+                        if (lastUser.contains("艺术家")) {
+                            emit(ChatDelta(content = "跳过"))
+                            return@flow
+                        }
+                        if (firstSpeakerStarted.complete(Unit)) {
+                            emit(ChatDelta(content = "${p.seat}号首轮公聊发言。"))
+                        } else {
+                            secondTurnGate.complete(Unit)
+                            delay(60_000L)
+                            emit(ChatDelta(content = "不应等满"))
+                        }
+                    }
+                },
+            )
+        }
+
+        val initial = ClocktowerTable(
+            game = ClocktowerGame(
+                day = 1,
+                phase = ClocktowerPhase.DAY_PUBLIC,
+                players = players,
+                script = ClocktowerScript.SECTS_AND_VIOLETS,
+                humanStoryteller = true,
+            ),
+        )
+        var afterExecTable: ClocktowerTable? = null
+        val job = launch {
+            ClocktowerDirector(
+                agents = agents,
+                random = Random(1),
+                pacing = TablePacing(TableTurnLimit.FAST),
+                controls = liveControls,
+                storytellerAi = stPassthrough,
+                streamIntervalMs = 0L,
+                duskPauseMs = 0L,
+            ).play(initial) { updated ->
+                if (updated.game.phase == ClocktowerPhase.OTHER_NIGHT || updated.game.isFinished) {
+                    afterExecTable = updated
+                    throw CancellationException("stop after storyteller live execution")
+                }
+            }
+        }
+
+        withTimeout(5_000L) { firstSpeakerStarted.await() }
+        liveControls.sendStorytellerAnnouncement("请 3号 严格遵守规则，禁止暗示外来者！")
+        withTimeout(5_000L) { secondTurnGate.await() }
+        liveControls.executeStorytellerRuleViolation(3, "违背疯狂限制")
+
+        try {
+            job.join()
+        } catch (_: CancellationException) {
+        }
+
+        val res = afterExecTable!!
+        assertTrue(
+            "说书人实时插话应进入公聊实录",
+            res.transcript.any { it.kind == ClocktowerMsgKind.STORYTELLER && it.text.contains("请 3号 严格遵守规则") },
+        )
+        assertFalse("3号违规者应立即被当场处决死亡", res.game.player(3).alive)
+        assertEquals("白天违规处决后应消耗今日处决并直接入夜", ClocktowerPhase.OTHER_NIGHT, res.game.phase)
+        assertEquals(2, res.game.day)
+        assertTrue(
+            "应留下说书人违规处决播报",
+            res.transcript.any { it.kind == ClocktowerMsgKind.STORYTELLER && it.text.contains("【说书人违规处决】3 号因「违背疯狂限制」") },
+        )
+    }
 }

@@ -1072,3 +1072,280 @@ internal fun ClocktowerFreePublicDock(
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ClocktowerStorytellerLiveDock(
+    state: UIClocktowerTableState,
+    night: Boolean,
+    textColor: Color,
+    dimColor: Color,
+    surface: Color,
+    draft: String,
+    onDraftChange: ((String) -> Unit)?,
+    onSendAnnouncement: (String) -> Unit,
+    onExecuteRuleViolation: (targetSeat: Int, reason: String) -> Unit,
+    onAdvancePhase: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val dockShape = RoundedCornerShape(topStart = UIRadiusCard, topEnd = UIRadiusCard)
+    val ctrlFill = if (night) UITableTokens.NightControlFill else UITableTokens.DayControlFill
+    val ctrlBorder = if (night) UITableTokens.NightControlBorder else UITableTokens.DayControlBorder
+    val accent = if (night) UITableTokens.SelfBlueNight else UITableTokens.SelfBlue
+    val countdown = rememberClocktowerCountdownText(state.deadlineMs)
+    var showExecPicker by remember { mutableStateOf(false) }
+    var pickedExecSeat by remember { mutableStateOf<Int?>(null) }
+    var execReason by rememberSaveable { mutableStateOf("违反游戏规则") }
+    var text by rememberSaveable { mutableStateOf(draft) }
+
+    LaunchedEffect(draft) {
+        if (draft != text && text.isEmpty() && draft.isNotEmpty()) {
+            text = draft
+        }
+    }
+    LaunchedEffect(state.storytellerExecTargets) {
+        val stillAlive = pickedExecSeat?.let { p -> state.storytellerExecTargets.any { it.seat == p } } == true
+        if (!stillAlive) pickedExecSeat = null
+    }
+
+    val selectedTarget = pickedExecSeat?.let { s ->
+        state.storytellerExecTargets.firstOrNull { it.seat == s }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(10.dp, dockShape, ambientColor = UIShadowSoft, spotColor = UIShadowSoft)
+            .clip(dockShape)
+            .background(surface)
+            .pageInsetsBottom()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "说书人主持 · 随时插话或处决违规者",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = textColor,
+                modifier = Modifier.weight(1f),
+            )
+            if (countdown != null && state.phaseLabel == "广场公聊") {
+                Text(
+                    text = "⏱ $countdown",
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(accent.copy(alpha = 0.14f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accent,
+                )
+            }
+            if (state.storytellerExecTargets.isNotEmpty()) {
+                Text(
+                    text = if (showExecPicker) "收起处决" else "违规处决",
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(UITableTokens.VoteRed.copy(alpha = if (showExecPicker) 0.24f else 0.14f))
+                        .border(0.7.dp, UITableTokens.VoteRed.copy(alpha = 0.45f), RoundedCornerShape(50))
+                        .clickable {
+                            showExecPicker = !showExecPicker
+                            if (!showExecPicker) pickedExecSeat = null
+                        }
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = UITableTokens.VoteRed,
+                )
+            }
+            if (state.canAdvancePhase && state.phaseLabel == "广场公聊" && onAdvancePhase != null) {
+                Text(
+                    text = "敲钟进提名",
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(accent.copy(alpha = 0.15f))
+                        .border(0.7.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(50))
+                        .clickable(onClick = onAdvancePhase)
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accent,
+                )
+            }
+        }
+
+        if (showExecPicker && state.storytellerExecTargets.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                state.storytellerExecTargets.forEach { target ->
+                    val selected = pickedExecSeat == target.seat
+                    val isMadSubject = target.madRoleLabel != null || target.trueRoleLabel == "畸形秀演员"
+                    val label = buildString {
+                        append("${target.seat}号 ${target.name}")
+                        if (isMadSubject) append("·疯狂")
+                    }
+                    Text(
+                        text = label,
+                        fontSize = 11.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) Color.White else textColor,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) UITableTokens.VoteRed else ctrlFill)
+                            .border(
+                                0.75.dp,
+                                if (selected) UITableTokens.VoteRed else UITableTokens.VoteRed.copy(alpha = 0.4f),
+                                RoundedCornerShape(50),
+                            )
+                            .clickable {
+                                pickedExecSeat = target.seat
+                                execReason = if (isMadSubject) "违背疯狂限制" else "违反游戏规则"
+                            }
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                    )
+                }
+            }
+            if (selectedTarget != null) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf("违背疯狂限制", "场外泄密", "违反游戏规则").forEach { preset ->
+                        val pickedPreset = execReason == preset
+                        Text(
+                            text = preset,
+                            fontSize = 10.5.sp,
+                            color = if (pickedPreset) UITableTokens.VoteRed else dimColor,
+                            fontWeight = if (pickedPreset) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    if (pickedPreset) UITableTokens.VoteRed.copy(alpha = 0.14f) else ctrlFill,
+                                )
+                                .border(
+                                    0.7.dp,
+                                    if (pickedPreset) UITableTokens.VoteRed.copy(alpha = 0.45f) else ctrlBorder,
+                                    RoundedCornerShape(50),
+                                )
+                                .clickable { execReason = preset }
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(50))
+                            .background(ctrlFill)
+                            .border(0.75.dp, ctrlBorder, RoundedCornerShape(50))
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    ) {
+                        if (execReason.isEmpty()) {
+                            Text(
+                                text = "处决原因（可选）",
+                                fontSize = 11.5.sp,
+                                color = dimColor.copy(alpha = 0.68f),
+                            )
+                        }
+                        BasicTextField(
+                            value = execReason,
+                            onValueChange = { execReason = it.take(36) },
+                            textStyle = TextStyle(fontSize = 12.sp, color = textColor),
+                            cursorBrush = SolidColor(UITableTokens.VoteRed),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Text(
+                        text = "当场处决 ${selectedTarget.seat}号",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(UITableTokens.VoteRed)
+                            .clickable {
+                                val reason = execReason.trim().ifEmpty { "违反游戏规则" }
+                                val seat = selectedTarget.seat
+                                showExecPicker = false
+                                pickedExecSeat = null
+                                onExecuteRuleViolation(seat, reason)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(50))
+                    .background(ctrlFill)
+                    .border(0.75.dp, ctrlBorder, RoundedCornerShape(50))
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+            ) {
+                if (text.isEmpty()) {
+                    Text(
+                        text = "说书人随时插话公告（如「3号请遵守疯狂规则」）",
+                        fontSize = 12.5.sp,
+                        color = dimColor.copy(alpha = 0.68f),
+                    )
+                }
+                BasicTextField(
+                    value = text,
+                    onValueChange = {
+                        text = it
+                        onDraftChange?.invoke(it)
+                    },
+                    textStyle = TextStyle(fontSize = 13.sp, color = textColor),
+                    cursorBrush = SolidColor(accent),
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            val canSend = text.isNotBlank()
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(if (canSend) accent else ctrlFill)
+                    .clickable(enabled = canSend) {
+                        val clean = text.trim()
+                        if (clean.isNotEmpty()) {
+                            text = ""
+                            onDraftChange?.invoke("")
+                            onSendAnnouncement(clean)
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Send,
+                    contentDescription = "发送说书人公告",
+                    tint = if (canSend) Color.White else dimColor,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}

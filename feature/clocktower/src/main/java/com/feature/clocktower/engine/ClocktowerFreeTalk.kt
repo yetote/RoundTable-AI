@@ -11,17 +11,30 @@ import kotlinx.coroutines.selects.select
 sealed interface ClocktowerLiveAction {
     data class PublicSpeech(val text: String) : ClocktowerLiveAction
     data class SlayerShot(val targetSeat: Int) : ClocktowerLiveAction
+    data class StorytellerAnnouncement(val text: String) : ClocktowerLiveAction
+    data class StorytellerRuleExecution(val targetSeat: Int, val reason: String) : ClocktowerLiveAction
 }
 
+data class ClocktowerStorytellerRuleExecution(
+    val targetSeat: Int,
+    val reason: String,
+)
+
 /**
- * 局中实时控制通道（用于自由私聊/公聊阶段的随时插话、猎手随时开枪、提前结束倒计时推进下一阶段）。
+ * 局中实时控制通道（用于自由私聊/公聊阶段的随时插话、猎手随时开枪、提前结束倒计时推进下一阶段，
+ * 以及说书人随时公告与违规当场处决）。
  */
 class ClocktowerLiveControls {
     private val openSpeechChannel = Channel<String>(Channel.UNLIMITED)
     private val slayerShotChannel = Channel<Int>(Channel.UNLIMITED)
+    private val storytellerSpeechChannel = Channel<String>(Channel.UNLIMITED)
+    private val storytellerExecChannel = Channel<ClocktowerStorytellerRuleExecution>(Channel.UNLIMITED)
 
     private val _advanceEpoch = MutableStateFlow(0)
     val advanceEpoch: StateFlow<Int> = _advanceEpoch.asStateFlow()
+
+    private val _storytellerExecEpoch = MutableStateFlow(0)
+    val storytellerExecEpoch: StateFlow<Int> = _storytellerExecEpoch.asStateFlow()
 
     fun sendPublicSpeech(text: String) {
         val clean = text.trim()
@@ -42,6 +55,8 @@ class ClocktowerLiveControls {
     suspend fun awaitAction(): ClocktowerLiveAction = select {
         openSpeechChannel.onReceive { ClocktowerLiveAction.PublicSpeech(it) }
         slayerShotChannel.onReceive { ClocktowerLiveAction.SlayerShot(it) }
+        storytellerSpeechChannel.onReceive { ClocktowerLiveAction.StorytellerAnnouncement(it) }
+        storytellerExecChannel.onReceive { ClocktowerLiveAction.StorytellerRuleExecution(it.targetSeat, it.reason) }
     }
 
     fun fireSlayerShot(targetSeat: Int) {
@@ -49,6 +64,32 @@ class ClocktowerLiveControls {
     }
 
     fun pollSlayerShot(): Int? = slayerShotChannel.tryReceive().getOrNull()
+
+    fun sendStorytellerAnnouncement(text: String) {
+        val clean = text.trim()
+        if (clean.isNotEmpty()) {
+            storytellerSpeechChannel.trySend(clean)
+        }
+    }
+
+    fun pollStorytellerAnnouncements(): List<String> = buildList {
+        while (true) {
+            val next = storytellerSpeechChannel.tryReceive().getOrNull() ?: break
+            add(next)
+        }
+    }
+
+    fun executeStorytellerRuleViolation(targetSeat: Int, reason: String) {
+        storytellerExecChannel.trySend(ClocktowerStorytellerRuleExecution(targetSeat, reason.trim()))
+        _storytellerExecEpoch.update { it + 1 }
+    }
+
+    fun pollStorytellerRuleExecutions(): List<ClocktowerStorytellerRuleExecution> = buildList {
+        while (true) {
+            val next = storytellerExecChannel.tryReceive().getOrNull() ?: break
+            add(next)
+        }
+    }
 
     fun advancePhase() {
         _advanceEpoch.update { it + 1 }
@@ -61,7 +102,14 @@ class ClocktowerLiveControls {
         while (slayerShotChannel.tryReceive().isSuccess) {
             // drain
         }
+        while (storytellerSpeechChannel.tryReceive().isSuccess) {
+            // drain
+        }
+        while (storytellerExecChannel.tryReceive().isSuccess) {
+            // drain
+        }
         _advanceEpoch.value = 0
+        _storytellerExecEpoch.value = 0
     }
 }
 
