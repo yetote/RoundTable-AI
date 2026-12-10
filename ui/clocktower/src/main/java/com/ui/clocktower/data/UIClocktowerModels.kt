@@ -112,6 +112,17 @@ data class UIClocktowerFriend(
     val checkMessage: String? = null,
 )
 
+/**
+ * 提取适合紧凑行内展示的短模型名（去掉“厂商 · ”、多分组 `@groupId::` 与 `org/` 前缀）。
+ */
+fun shortClocktowerModelName(modelLabel: String): String {
+    val trimmed = modelLabel.trim()
+    if (trimmed.isEmpty()) return ""
+    val withoutVendor = trimmed.substringAfter(" · ", trimmed).trim()
+    val withoutGroup = withoutVendor.substringAfterLast("::").trim().ifBlank { withoutVendor }
+    return withoutGroup.substringAfterLast('/').ifBlank { withoutGroup }
+}
+
 data class UIClocktowerRecord(
     val id: String,
     val updatedAtText: String,

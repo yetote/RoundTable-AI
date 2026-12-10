@@ -68,6 +68,7 @@ import com.ui.clocktower.data.UIClocktowerScriptRole
 import com.ui.clocktower.data.UIClocktowerTeam
 import com.ui.clocktower.data.accentColor
 import com.ui.clocktower.data.groupClocktowerFriendsByVendor
+import com.ui.clocktower.data.shortClocktowerModelName
 import com.ui.clocktower.data.sortClocktowerFriends
 import com.ui.clocktower.data.zhLabel
 import com.ui.common.UIAvatar
@@ -1037,6 +1038,7 @@ private fun SetupTabSelectFriends(
                                 friend = friend,
                                 checked = picked,
                                 enabled = picked || selectedIds.size < maxAi,
+                                showVendorInModel = false,
                                 onClick = { onToggleSelectFriend(friend) },
                             )
                         }
@@ -1642,6 +1644,7 @@ private fun SetupFriendRow(
     friend: UIClocktowerFriend,
     checked: Boolean,
     enabled: Boolean,
+    showVendorInModel: Boolean = true,
     onClick: () -> Unit,
 ) {
     Row(
@@ -1655,6 +1658,11 @@ private fun SetupFriendRow(
     ) {
         UIAvatar(name = friend.name, avatarPath = friend.avatarPath, size = 36.dp, shape = CircleShape)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val inlineModel = if (showVendorInModel) {
+                friend.modelLabel
+            } else {
+                shortClocktowerModelName(friend.modelLabel)
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = friend.name,
@@ -1664,9 +1672,9 @@ private fun SetupFriendRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (friend.modelLabel.isNotBlank()) {
+                if (inlineModel.isNotBlank()) {
                     Text(
-                        text = friend.modelLabel,
+                        text = inlineModel,
                         fontSize = 11.sp,
                         color = UIFriendBarItemMetaColor,
                         maxLines = 1,
@@ -2041,27 +2049,27 @@ private fun StorytellerSetupAssignmentCard(
                         .clickable { onPickRoleForFriend(fid) }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     UIAvatar(name = friend?.name ?: "${seatNum}号", avatarPath = friend?.avatarPath, size = 28.dp)
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Text(
-                                text = "${seatNum}号 · ${friend?.name ?: fid}",
+                                text = "${seatNum}号 ${friend?.name ?: fid}",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = UIFriendBarTitleColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            val modelLabel = friend?.modelLabel.orEmpty()
-                            if (modelLabel.isNotBlank()) {
+                            val shortModel = shortClocktowerModelName(friend?.modelLabel.orEmpty())
+                            if (shortModel.isNotBlank()) {
                                 Text(
-                                    text = modelLabel,
-                                    fontSize = 11.sp,
+                                    text = shortModel,
+                                    fontSize = 10.5.sp,
                                     color = UIFriendBarItemMetaColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -2081,17 +2089,17 @@ private fun StorytellerSetupAssignmentCard(
                     }
                     Text(
                         text = role?.let { "${it.team.zhLabel()}·${it.name}" } ?: "点击指定",
-                        fontSize = 11.5.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = teamColor,
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(teamColor.copy(alpha = 0.12f))
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                            .padding(horizontal = 8.dp, vertical = 3.5.dp),
                     )
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(26.dp)
                             .clip(CircleShape)
                             .background(if (locked) UIAtelierBrassBg else UIFieldFill)
                             .border(

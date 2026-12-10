@@ -622,4 +622,13 @@ class ClocktowerStageAndThinkingTest {
             pseudoDeadVigorSeat.statusFlagLabels(isReview = true),
         )
     }
+
+    @Test
+    fun `发牌与分组选人展示短模型名时去掉厂商及分组与组织前缀`() {
+        assertEquals("deepseek-chat", com.ui.clocktower.data.shortClocktowerModelName("深度求索 · deepseek-chat"))
+        assertEquals("DeepSeek-R1", com.ui.clocktower.data.shortClocktowerModelName("中转站 · @g_01::deepseek-ai/DeepSeek-R1"))
+        assertEquals("gpt-5.6", com.ui.clocktower.data.shortClocktowerModelName("gpt-5.6"))
+        assertEquals("Kimi-K2", com.ui.clocktower.data.shortClocktowerModelName("moonshotai/Kimi-K2"))
+        assertEquals("", com.ui.clocktower.data.shortClocktowerModelName("   "))
+    }
 }
