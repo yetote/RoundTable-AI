@@ -40,6 +40,7 @@ import com.feature.clocktower.store.ClocktowerGameSummary
 import com.feature.clocktower.store.ClocktowerStore
 import java.io.ByteArrayOutputStream
 import java.util.UUID
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -76,6 +77,21 @@ data class ClocktowerRecast(
     val reason: String,
     val seats: List<ClocktowerRecastSeat>,
 )
+
+internal fun buildClocktowerRoster(
+    pickedFriends: List<Friend>,
+    humanPlays: Boolean,
+    shuffleSeats: Boolean,
+    random: Random = Random.Default,
+): List<ClocktowerSeatProfile> {
+    val base = buildList {
+        if (humanPlays) add(ClocktowerSeatProfile(friendId = SELF_PLAYER_ID, name = "我", isHuman = true))
+        pickedFriends.forEach { f ->
+            add(ClocktowerSeatProfile(friendId = f.id, name = f.name, avatarPath = f.avatarPath, isHuman = false))
+        }
+    }
+    return if (shuffleSeats) base.shuffled(random) else base
+}
 
 internal fun buildClocktowerRecast(
     gameId: String,
@@ -301,10 +317,11 @@ class ClocktowerViewModel(application: Application) : AndroidViewModel(applicati
         val script = ClocktowerScript.entries.firstOrNull { it.name == scriptKey } ?: ClocktowerScript.TROUBLE_BREWING
         val actualHumanPlays = humanPlays && !humanStoryteller
         val pickedFriends = selectedFriendIds.mapNotNull { friendById[it] }
-        val roster = buildList {
-            if (actualHumanPlays) add(ClocktowerSeatProfile(friendId = SELF_PLAYER_ID, name = "我", isHuman = true))
-            pickedFriends.forEach { f -> add(ClocktowerSeatProfile(friendId = f.id, name = f.name, avatarPath = f.avatarPath, isHuman = false)) }
-        }
+        val roster = buildClocktowerRoster(
+            pickedFriends = pickedFriends,
+            humanPlays = actualHumanPlays,
+            shuffleSeats = !humanStoryteller,
+        )
         if (roster.size !in ClocktowerSetupRules.MIN_PLAYERS..ClocktowerSetupRules.MAX_PLAYERS) {
             _setupError.value = "血染钟楼需要 ${ClocktowerSetupRules.MIN_PLAYERS}–${ClocktowerSetupRules.MAX_PLAYERS} 名玩家"
             return
@@ -374,7 +391,7 @@ class ClocktowerViewModel(application: Application) : AndroidViewModel(applicati
             _seatThinking.value = roster.mapIndexed { idx, p ->
                 (idx + 1) to (!p.isHuman && (friendById[p.friendId]?.thinkingEnabled == true))
             }.toMap()
-            configureSeatVoices(pickedFriends, actualHumanPlays)
+            configureSeatVoicesByRoster(roster)
             try {
                 controller.startNew(
                     roster = roster,
@@ -795,10 +812,13 @@ class ClocktowerViewModel(application: Application) : AndroidViewModel(applicati
         _setupError.value = null
     }
 
-    private fun configureSeatVoices(friends: List<Friend>, humanPlays: Boolean) {
-        val offset = if (humanPlays) 2 else 1
-        val voiceMap = friends.mapIndexed { idx, f -> (idx + offset) to f.voiceId }.toMap()
-        val cfgMap = friends.mapIndexed { idx, f -> (idx + offset) to f.ttsConfigId }.toMap()
+    private fun configureSeatVoicesByRoster(roster: List<ClocktowerSeatProfile>) {
+        val voiceMap = roster.mapIndexedNotNull { idx, p ->
+            if (p.isHuman) null else friendById[p.friendId]?.let { (idx + 1) to it.voiceId }
+        }.toMap()
+        val cfgMap = roster.mapIndexedNotNull { idx, p ->
+            if (p.isHuman) null else friendById[p.friendId]?.let { (idx + 1) to it.ttsConfigId }
+        }.toMap()
         speechPlayer.configureVoices(voiceMap, cfgMap)
     }
 

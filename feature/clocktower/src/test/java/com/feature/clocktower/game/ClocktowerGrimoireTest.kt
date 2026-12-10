@@ -1272,4 +1272,42 @@ class ClocktowerGrimoireTest {
         )
         assertTrue("白天待处决席状态应体现在台账中", convText.contains("今日当前待处决席：5号（3票）"))
     }
+
+    @Test
+    fun `随机重排未锁定席位保留锁定座位下标并允许人类非1号位开局`() {
+        val ids = listOf("f1", "f2", "f3", "f4", "f5", "f6")
+        val allShuffled = ClocktowerSetupRules.shuffleUnlockedSeatOrder(
+            friendIds = ids,
+            lockedFriendIds = emptySet(),
+            random = Random(2026),
+        )
+        assertEquals(ids.toSet(), allShuffled.toSet())
+        assertTrue("无锁定时应随机打乱座位顺序", allShuffled != ids)
+
+        val locked = setOf("f2", "f5")
+        val partialShuffled = ClocktowerSetupRules.shuffleUnlockedSeatOrder(
+            friendIds = ids,
+            lockedFriendIds = locked,
+            random = Random(99),
+        )
+        assertEquals(ids.toSet(), partialShuffled.toSet())
+        assertEquals("f2 应保持原座位下标", 1, partialShuffled.indexOf("f2"))
+        assertEquals("f5 应保持原座位下标", 4, partialShuffled.indexOf("f5"))
+
+        val rosterHumanAt4 = listOf(
+            ClocktowerSeatProfile("f1", "A", isHuman = false),
+            ClocktowerSeatProfile("f2", "B", isHuman = false),
+            ClocktowerSeatProfile("f3", "C", isHuman = false),
+            ClocktowerSeatProfile("human", "我", isHuman = true),
+            ClocktowerSeatProfile("f4", "D", isHuman = false),
+        )
+        val dealt = ClocktowerSetupRules.deal(
+            roster = rosterHumanAt4,
+            random = Random(7),
+            forcedHumanRole = ClocktowerRole.EMPATH,
+        )
+        val humanPlayer = dealt.players.first { it.isHuman }
+        assertEquals(4, humanPlayer.seat)
+        assertEquals(ClocktowerRole.EMPATH, humanPlayer.trueRole)
+    }
 }

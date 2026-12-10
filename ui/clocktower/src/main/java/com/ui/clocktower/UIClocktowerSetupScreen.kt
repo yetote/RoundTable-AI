@@ -223,6 +223,12 @@ fun UIClocktowerSetupScreen(
                 manualRolesMap.filterKeys { it in lockedManualFriendIds && it in targetIds }
             }
             val seeded = randomizeManualRoles(targetScriptKey, targetIds, activeLocks)
+            if (seeded.seatOrderFriendIds.size == targetIds.size &&
+                seeded.seatOrderFriendIds.toSet() == targetIds.toSet() &&
+                seeded.seatOrderFriendIds != selectedIds
+            ) {
+                selectedIds = seeded.seatOrderFriendIds
+            }
             drunkDisguiseKey = seeded.drunkApparentRoleKey
             lunaticDisguiseKey = seeded.lunaticApparentRoleKey
             redHerringSeat = seeded.redHerringSeat
@@ -504,6 +510,11 @@ fun UIClocktowerSetupScreen(
                             }
                         },
                         onRandomizeDeal = { seeded ->
+                            if (seeded.seatOrderFriendIds.size == selectedIds.size &&
+                                seeded.seatOrderFriendIds.toSet() == selectedIds.toSet()
+                            ) {
+                                selectedIds = seeded.seatOrderFriendIds
+                            }
                             manualRolesEncoded = encodeRoleAssignments(seeded.rolesByFriendId)
                             drunkDisguiseKey = seeded.drunkApparentRoleKey
                             lunaticDisguiseKey = seeded.lunaticApparentRoleKey
@@ -728,7 +739,7 @@ private fun SetupTabBoardAndMode(
         subtitle = if (lockedToStoryteller) {
             "已选需说书人角色，本局必须由玩家「扮演说书人」"
         } else {
-            "亲自参战占 1 号位、化身说书人主持暗流，或上帝观战纯 AI 博弈"
+            "亲自参战、化身说书人主持暗流，或上帝观战纯 AI 博弈"
         },
     )
     Row(
@@ -737,7 +748,7 @@ private fun SetupTabBoardAndMode(
     ) {
         SetupModeCard(
             title = "亲自参战",
-            hint = if (lockedToStoryteller) "已选需说书人角色，移除后可选" else "占 1 号位，自由私聊、投票与发动技能",
+            hint = if (lockedToStoryteller) "已选需说书人角色，移除后可选" else "参与对局（座位随机），自由私聊、投票与发动技能",
             selected = effectiveMode == UIClocktowerParticipationMode.PLAYER,
             enabled = !lockedToStoryteller,
             modifier = Modifier.weight(1f),
@@ -1653,23 +1664,26 @@ private fun SetupFriendRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (friend.role.isNotBlank()) {
+                if (friend.modelLabel.isNotBlank()) {
                     Text(
-                        text = friend.role,
+                        text = friend.modelLabel,
                         fontSize = 11.sp,
                         color = UIFriendBarItemMetaColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                 }
             }
-            Text(
-                text = friend.modelLabel,
-                fontSize = 11.5.sp,
-                color = UIFriendBarItemSubtitleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (friend.role.isNotBlank()) {
+                Text(
+                    text = friend.role,
+                    fontSize = 11.5.sp,
+                    color = UIFriendBarItemSubtitleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (friend.checkState == UIClocktowerApiState.FAILED && !friend.checkMessage.isNullOrBlank()) {
                 Text(
                     text = friend.checkMessage,
@@ -1985,7 +1999,7 @@ private fun StorytellerSetupAssignmentCard(
             }
         }
         Text(
-            text = "点击角色可指定或互换；点右侧锁图标固定该席位，随机时只重排未锁定角色",
+            text = "点击角色可指定或互换；点右侧锁图标固定该席位与座位号，随机时重排未锁定座位与角色",
             fontSize = 11.sp,
             color = UIFriendBarItemSubtitleColor,
         )
@@ -2031,14 +2045,30 @@ private fun StorytellerSetupAssignmentCard(
                 ) {
                     UIAvatar(name = friend?.name ?: "${seatNum}号", avatarPath = friend?.avatarPath, size = 28.dp)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "${seatNum}号 · ${friend?.name ?: fid}",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = UIFriendBarTitleColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "${seatNum}号 · ${friend?.name ?: fid}",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = UIFriendBarTitleColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val modelLabel = friend?.modelLabel.orEmpty()
+                            if (modelLabel.isNotBlank()) {
+                                Text(
+                                    text = modelLabel,
+                                    fontSize = 11.sp,
+                                    color = UIFriendBarItemMetaColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                            }
+                        }
                         if (role != null) {
                             Text(
                                 text = role.abilitySummary,

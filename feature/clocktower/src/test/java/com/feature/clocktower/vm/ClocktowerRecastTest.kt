@@ -289,4 +289,28 @@ class ClocktowerRecastTest {
         assertEquals("f1_new", store.load("game-ct-1")?.table?.game?.player(1)?.friendId)
         assertEquals("新哈基米", store.load("game-ct-1")?.table?.game?.player(1)?.name)
     }
+
+    @Test
+    fun `非说书人开局名单应随机打乱座位顺序_说书人手动顺序保持不变`() {
+        val picked = (1..6).map { friend("f$it", "好友$it") }
+        val fixed = buildClocktowerRoster(
+            pickedFriends = picked,
+            humanPlays = true,
+            shuffleSeats = false,
+            random = Random(123),
+        )
+        assertEquals(
+            listOf(com.feature.clocktower.game.SELF_PLAYER_ID, "f1", "f2", "f3", "f4", "f5", "f6"),
+            fixed.map { it.friendId },
+        )
+
+        val shuffled = buildClocktowerRoster(
+            pickedFriends = picked,
+            humanPlays = true,
+            shuffleSeats = true,
+            random = Random(123),
+        )
+        assertEquals(fixed.map { it.friendId }.toSet(), shuffled.map { it.friendId }.toSet())
+        assertTrue("开启随机座位后顺序应发生变化", shuffled.map { it.friendId } != fixed.map { it.friendId })
+    }
 }

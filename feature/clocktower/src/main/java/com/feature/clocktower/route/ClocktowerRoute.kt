@@ -356,10 +356,14 @@ fun ClocktowerRoute(
             randomizeManualRoles = { scriptKey, friendIds, lockedRolesByFriendId ->
                 val script = ClocktowerScript.entries.firstOrNull { it.name == scriptKey } ?: ClocktowerScript.TROUBLE_BREWING
                 if (friendIds.size in ClocktowerSetupRules.MIN_PLAYERS..ClocktowerSetupRules.MAX_PLAYERS) {
-                    val profiles = friendIds.mapIndexed { idx, fid ->
+                    val shuffledOrder = ClocktowerSetupRules.shuffleUnlockedSeatOrder(
+                        friendIds = friendIds,
+                        lockedFriendIds = lockedRolesByFriendId.keys,
+                    )
+                    val profiles = shuffledOrder.mapIndexed { idx, fid ->
                         ClocktowerSeatProfile(friendId = fid, name = "${idx + 1}号", isHuman = false)
                     }
-                    val lockedBySeat = friendIds.withIndex().mapNotNull { (idx, fid) ->
+                    val lockedBySeat = shuffledOrder.withIndex().mapNotNull { (idx, fid) ->
                         val roleKey = lockedRolesByFriendId[fid] ?: return@mapNotNull null
                         val role = ClocktowerRole.entries.firstOrNull { it.name == roleKey } ?: return@mapNotNull null
                         (idx + 1) to role
@@ -375,6 +379,7 @@ fun ClocktowerRoute(
                     val lunaticPlayer = dealt.players.firstOrNull { it.trueRole == ClocktowerRole.LUNATIC }
                     UIClocktowerManualDeal(
                         rolesByFriendId = rolesMap,
+                        seatOrderFriendIds = shuffledOrder,
                         drunkApparentRoleKey = drunkPlayer?.apparentRole?.name,
                         lunaticApparentRoleKey = lunaticPlayer?.apparentRole?.name,
                         redHerringSeat = dealt.redHerringSeat,

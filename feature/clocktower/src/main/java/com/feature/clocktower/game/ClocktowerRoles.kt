@@ -406,6 +406,25 @@ object ClocktowerSetupRules {
     }
 
     /**
+     * 随机重排未锁定席位的顺序，同时保持 [lockedFriendIds] 中好友原本所在的座位下标不变。
+     */
+    fun shuffleUnlockedSeatOrder(
+        friendIds: List<String>,
+        lockedFriendIds: Set<String>,
+        random: Random = Random.Default,
+    ): List<String> {
+        if (friendIds.size <= 1) return friendIds
+        val unlockedIndices = friendIds.indices.filter { friendIds[it] !in lockedFriendIds }
+        if (unlockedIndices.size <= 1) return friendIds
+        val shuffledUnlocked = unlockedIndices.map { friendIds[it] }.shuffled(random)
+        val result = friendIds.toMutableList()
+        unlockedIndices.forEachIndexed { pos, idx ->
+            result[idx] = shuffledUnlocked[pos]
+        }
+        return result
+    }
+
+    /**
      * 说书人模式带锁定的随机配平：保留 [lockedRolesBySeat] 中各座位已锁定的角色，
      * 仅对未锁定席位在当前剧本剩余角色池中重新随机，并尽量自动配平至合法阵营配比。
      */
