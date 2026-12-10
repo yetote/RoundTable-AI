@@ -18,9 +18,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.core.ai.model.Friend
 import com.core.ai.probe.ApiCheckState
 import com.core.avatar.AvatarCatalog
 import com.core.avatar.AvatarSkin
+import com.core.repository.settings.AIProviderCatalog
+import com.core.repository.settings.CustomGroupCodec
 import com.core.table.SeatTiming
 import com.core.table.TableTurnLimit
 import com.core.table.TableVisibility
@@ -152,7 +155,7 @@ fun ClocktowerRoute(
             }
             val (snap, createdAt) = loaded
             if (markdown) {
-                val modelByFriendId = friends.associate { it.id to it.model }
+                val modelByFriendId = friends.associate { it.id to cleanClocktowerModelName(it.model) }
                 val review = mapReviewState(id, snap.table, userAvatarPath, modelByFriendId)
                 ClocktowerExport.shareMarkdown(context, review)
             } else {
@@ -214,7 +217,7 @@ fun ClocktowerRoute(
                                     UITableRecastCandidate(
                                         id = f.id,
                                         name = f.name,
-                                        model = f.model,
+                                        model = cleanClocktowerModelName(f.model),
                                         avatarPath = f.avatarPath,
                                         recommended = apiChecks[f.id]?.state == ApiCheckState.OK,
                                     )
@@ -280,8 +283,8 @@ fun ClocktowerRoute(
                     id = f.id,
                     name = f.name,
                     role = f.role,
-                    modelLabel = "${f.brand} · ${f.model}",
-                    vendor = f.company.ifBlank { f.brand }.trim(),
+                    modelLabel = formatClocktowerFriendModelLabel(f),
+                    vendor = cleanClocktowerVendorName(f),
                     avatarPath = f.avatarPath,
                     checkState = st,
                     checkMessage = ck?.message,
@@ -431,7 +434,7 @@ fun ClocktowerRoute(
                 LaunchedEffect(Unit) { nav = ClocktowerNav.History }
                 return
             }
-            val modelByFriendId = remember(friends) { friends.associate { it.id to it.model } }
+            val modelByFriendId = remember(friends) { friends.associate { it.id to cleanClocktowerModelName(it.model) } }
             val uiTable = mapTableState(
                 table = table,
                 gameId = state.gameId,
@@ -533,7 +536,7 @@ fun ClocktowerRoute(
                         UIClocktowerSwapCandidate(
                             id = f.id,
                             name = f.name,
-                            model = "${f.brand} · ${f.model}",
+                            model = formatClocktowerFriendModelLabel(f),
                             reachable = apiChecks[f.id]?.state == ApiCheckState.OK,
                         )
                     }
@@ -558,7 +561,7 @@ fun ClocktowerRoute(
                 LaunchedEffect(Unit) { nav = ClocktowerNav.History }
                 return
             }
-            val modelByFriendId = remember(friends) { friends.associate { it.id to it.model } }
+            val modelByFriendId = remember(friends) { friends.associate { it.id to cleanClocktowerModelName(it.model) } }
             val review = remember(rec, userAvatarPath, modelByFriendId) {
                 mapReviewState(rec.id, rec.table, userAvatarPath, modelByFriendId)
             }
@@ -1213,6 +1216,22 @@ private fun TableTurnLimit.toUiLimit(): UIClocktowerTurnLimit = when (this) {
     TableTurnLimit.RELAXED -> UIClocktowerTurnLimit.RELAXED
     TableTurnLimit.UNLIMITED -> UIClocktowerTurnLimit.UNLIMITED
     else -> UIClocktowerTurnLimit.STANDARD
+}
+
+internal fun cleanClocktowerModelName(rawModel: String): String =
+    CustomGroupCodec.rawModelId(rawModel).trim()
+
+internal fun cleanClocktowerVendorName(friend: Friend): String {
+    val candidate = friend.company.trim().ifBlank {
+        AIProviderCatalog.byId(friend.brand)?.name ?: friend.brand
+    }.trim()
+    return if (AIProviderCatalog.isCustom(candidate)) "自定义" else candidate
+}
+
+internal fun formatClocktowerFriendModelLabel(friend: Friend): String {
+    val vendor = cleanClocktowerVendorName(friend)
+    val model = cleanClocktowerModelName(friend.model)
+    return listOf(vendor, model).filter { it.isNotBlank() }.joinToString(" · ")
 }
 
 private fun formatTime(ts: Long): String {

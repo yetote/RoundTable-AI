@@ -313,4 +313,49 @@ class ClocktowerRecastTest {
         assertEquals(fixed.map { it.friendId }.toSet(), shuffled.map { it.friendId }.toSet())
         assertTrue("开启随机座位后顺序应发生变化", shuffled.map { it.friendId } != fixed.map { it.friendId })
     }
+
+    @Test
+    fun `选人与换人展示模型名时应剥离多分组编码前缀并替换内部自定义标识`() {
+        val groupedCustom = Friend(
+            id = "f_custom",
+            name = "笑藏",
+            role = "侦探",
+            prompt = "",
+            brand = "custom_8a3f91b2",
+            company = "中转站",
+            model = "@g_d33504::gpt-5.6",
+        )
+        assertEquals(
+            "中转站 · gpt-5.6",
+            com.feature.clocktower.route.formatClocktowerFriendModelLabel(groupedCustom),
+        )
+        assertEquals(
+            "gpt-5.6",
+            com.feature.clocktower.route.cleanClocktowerModelName(groupedCustom.model),
+        )
+
+        val fallbackCustom = groupedCustom.copy(
+            company = "",
+            brand = "custom_8a3f91b2",
+            model = "@g_01::deepseek-ai/DeepSeek-R1",
+        )
+        assertEquals(
+            "自定义 · deepseek-ai/DeepSeek-R1",
+            com.feature.clocktower.route.formatClocktowerFriendModelLabel(fallbackCustom),
+        )
+
+        val builtinFriend = Friend(
+            id = "f_ds",
+            name = "清言",
+            role = "推理",
+            prompt = "",
+            brand = "DeepSeek",
+            company = "深度求索",
+            model = "deepseek-chat",
+        )
+        assertEquals(
+            "深度求索 · deepseek-chat",
+            com.feature.clocktower.route.formatClocktowerFriendModelLabel(builtinFriend),
+        )
+    }
 }
