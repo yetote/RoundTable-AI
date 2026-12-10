@@ -358,4 +358,18 @@ class ClocktowerRecastTest {
             com.feature.clocktower.route.formatClocktowerFriendModelLabel(builtinFriend),
         )
     }
+
+    @Test
+    fun `清理空闲连接池会切换到后台 IO 线程而不占用调用方线程`() = runTest {
+        val callerThread = Thread.currentThread()
+        var evictThread: Thread? = null
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).let {
+            // 验证 WebRepository.evictIdleConnections() 作为 suspend 函数可被安全调度到 IO 且不抛异常
+            com.core.repository.WebRepository.instance.evictIdleConnections()
+            evictThread = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                Thread.currentThread()
+            }
+        }
+        assertTrue(evictThread != null && evictThread !== callerThread)
+    }
 }

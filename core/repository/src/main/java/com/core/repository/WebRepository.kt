@@ -8,7 +8,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 
 class WebRepository {
-    val httpClient = KtorClient.instance
+    val httpClient: KtorClient get() = KtorClient.instance
 
     companion object {
         val instance by lazy {
@@ -36,7 +36,7 @@ class WebRepository {
     }
 
     /** 清理底层的空闲连接池，超时后避免复用已经半开僵死的 TCP/HTTP2 连接。 */
-    fun evictIdleConnections() {
+    suspend fun evictIdleConnections() {
         httpClient.evictIdleConnections()
     }
 

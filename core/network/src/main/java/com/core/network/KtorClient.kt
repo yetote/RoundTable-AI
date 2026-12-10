@@ -30,6 +30,8 @@ import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.utils.io.readUTF8Line
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.ConnectionPool
 import okhttp3.Protocol
@@ -190,22 +192,26 @@ class KtorClient {
     }
 
     suspend inline fun <reified T> apiGet(url: String, headers: Map<String, String>): T =
-        client.get(url) {
-            contentType(ContentType.Application.Json)
-            headers.forEach { (key, value) ->
-                header(key, value)
-            }
-        }.body()
+        withContext(Dispatchers.IO) {
+            client.get(url) {
+                contentType(ContentType.Application.Json)
+                headers.forEach { (key, value) ->
+                    header(key, value)
+                }
+            }.body()
+        }
 
 
     suspend inline fun <reified T> apiPost(url: String, body: Any, headers: Map<String, String>): T =
-        client.post(url) {
-            contentType(ContentType.Application.Json)
-            setBody(body)
-            headers.forEach { (key, value) ->
-                header(key, value)
-            }
-        }.body()
+        withContext(Dispatchers.IO) {
+            client.post(url) {
+                contentType(ContentType.Application.Json)
+                setBody(body)
+                headers.forEach { (key, value) ->
+                    header(key, value)
+                }
+            }.body()
+        }
 
     /**
      * 流式 POST：按行读响应体，读一行回调一行。
@@ -222,7 +228,7 @@ class KtorClient {
      * 上层据此区分「说完了」和「被切断了」。
      */
     /** 清空空闲连接池：流式请求超时后丢弃可能已半开僵死的底层连接，迫使重试走新连接。 */
-    fun evictIdleConnections() {
+    suspend fun evictIdleConnections() = withContext(Dispatchers.IO) {
         okHttpConnectionPool.evictAll()
     }
 
@@ -231,7 +237,7 @@ class KtorClient {
         body: Any,
         headers: Map<String, String>,
         onLine: suspend (String) -> Unit
-    ) {
+    ) = withContext(Dispatchers.IO) {
         Log.d(LOG_TAG, "SSE 请求发出 $url")
         try {
             client.preparePost(url) {
@@ -281,7 +287,9 @@ class KtorClient {
      * 请求头刻意留空：硅基流动的定价页对普通 GET 就返回完整数据，
      * UA 是浏览器还是 Ktor 拿到的结果完全一致，不需要伪装。
      */
-    suspend fun getText(url: String): String = client.get(url).bodyAsText()
+    suspend fun getText(url: String): String = withContext(Dispatchers.IO) {
+        client.get(url).bodyAsText()
+    }
 
     /**
      * 短超时抓原始文本（用于中转站探测等尽力而为的辅助请求）。
@@ -293,15 +301,17 @@ class KtorClient {
         url: String,
         headers: Map<String, String> = emptyMap(),
         timeoutMs: Long = 2_500L,
-    ): String = client.get(url) {
-        headers.forEach { (key, value) -> header(key, value) }
-        attributes.put(SkipCallLogging, Unit)
-        timeout {
-            connectTimeoutMillis = timeoutMs
-            requestTimeoutMillis = timeoutMs
-            socketTimeoutMillis = timeoutMs
-        }
-    }.bodyAsText()
+    ): String = withContext(Dispatchers.IO) {
+        client.get(url) {
+            headers.forEach { (key, value) -> header(key, value) }
+            attributes.put(SkipCallLogging, Unit)
+            timeout {
+                connectTimeoutMillis = timeoutMs
+                requestTimeoutMillis = timeoutMs
+                socketTimeoutMillis = timeoutMs
+            }
+        }.bodyAsText()
+    }
 
     /**
      * 带请求头取原始文本。
@@ -311,9 +321,11 @@ class KtorClient {
      * 拿原始文本自己按路径取值，一家一套解析，互不影响。
      */
     suspend fun getTextWithHeaders(url: String, headers: Map<String, String>): String =
-        client.get(url) {
-            headers.forEach { (key, value) -> header(key, value) }
-        }.bodyAsText()
+        withContext(Dispatchers.IO) {
+            client.get(url) {
+                headers.forEach { (key, value) -> header(key, value) }
+            }.bodyAsText()
+        }
 
     /**
      * POST 一个 JSON 字符串，取回原始文本。
@@ -325,11 +337,13 @@ class KtorClient {
         url: String,
         body: String,
         headers: Map<String, String>,
-    ): String = client.post(url) {
-        contentType(ContentType.Application.Json)
-        setBody(body)
-        headers.forEach { (key, value) -> header(key, value) }
-    }.bodyAsText()
+    ): String = withContext(Dispatchers.IO) {
+        client.post(url) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+            headers.forEach { (key, value) -> header(key, value) }
+        }.bodyAsText()
+    }
 
 }
 

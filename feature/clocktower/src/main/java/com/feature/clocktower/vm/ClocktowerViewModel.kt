@@ -232,8 +232,10 @@ class ClocktowerViewModel(application: Application) : AndroidViewModel(applicati
 
     init {
         viewModelScope.launch {
-            runCatching { providerSettings.load() }
-            runCatching { ttsSettings.load() }
+            withContext(Dispatchers.IO) {
+                runCatching { providerSettings.load() }
+                runCatching { ttsSettings.load() }
+            }
             speechPlayer.refreshAfterCredentialsLoaded()
         }
         viewModelScope.launch {
@@ -274,7 +276,7 @@ class ClocktowerViewModel(application: Application) : AndroidViewModel(applicati
 
     fun probeAll(force: Boolean = true) {
         if (probing.value || _starting.value) return
-        probeJob = viewModelScope.launch {
+        probeJob = viewModelScope.launch(Dispatchers.IO) {
             _localProbing.value = true
             try {
                 FriendProbeStore.probe(
@@ -365,7 +367,7 @@ class ClocktowerViewModel(application: Application) : AndroidViewModel(applicati
         }
 
         playJob?.cancel()
-        playJob = viewModelScope.launch {
+        playJob = viewModelScope.launch(Dispatchers.IO) {
             leaveSaveJob?.join()
             _starting.value = true
             val ready = try {
@@ -424,7 +426,7 @@ class ClocktowerViewModel(application: Application) : AndroidViewModel(applicati
 
     fun resumeGame(id: String) {
         playJob?.cancel()
-        playJob = viewModelScope.launch {
+        playJob = viewModelScope.launch(Dispatchers.IO) {
             leaveSaveJob?.join()
             _historyError.value = null
             _recast.value = null
@@ -477,7 +479,7 @@ class ClocktowerViewModel(application: Application) : AndroidViewModel(applicati
     fun swapSeatsAndResume(gameId: String, swaps: Map<Int, String>) {
         if (swaps.isEmpty()) return
         playJob?.cancel()
-        playJob = viewModelScope.launch {
+        playJob = viewModelScope.launch(Dispatchers.IO) {
             leaveSaveJob?.join()
             _historyError.value = null
             runCatching { providerSettings.load() }
@@ -726,7 +728,7 @@ class ClocktowerViewModel(application: Application) : AndroidViewModel(applicati
 
     fun swapSeatInGame(seat: Int, newFriendId: String) {
         val previous = playJob
-        playJob = viewModelScope.launch {
+        playJob = viewModelScope.launch(Dispatchers.IO) {
             previous?.cancelAndJoin()
             controller.retryCoordinator.cancelAll()
             speechPlayer.stop(clearQueue = true)
