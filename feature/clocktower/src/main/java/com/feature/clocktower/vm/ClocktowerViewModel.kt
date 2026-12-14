@@ -794,6 +794,34 @@ class ClocktowerViewModel(application: Application) : AndroidViewModel(applicati
         humanSeatAi.submit(text)
     }
 
+    fun submitHumanRole(role: String?) {
+        val encoded = if (role.isNullOrBlank()) {
+            """{"role":null}"""
+        } else {
+            val escaped = role.replace("\\", "\\\\").replace("\"", "\\\"")
+            """{"role":"$escaped"}"""
+        }
+        humanSeatAi.submit(encoded)
+    }
+
+    fun submitHumanTargetAndRole(target: Int?, role: String) {
+        val escaped = role.replace("\\", "\\\\").replace("\"", "\\\"")
+        val json = if (target == null) {
+            """{"target":null,"role":""}"""
+        } else {
+            """{"target":$target,"role":"$escaped"}"""
+        }
+        humanSeatAi.submit(json)
+    }
+
+    fun submitHumanJugglerGuesses(guesses: List<Pair<Int, String>>) {
+        val items = guesses.take(5).joinToString(",") { (seat, role) ->
+            val escaped = role.replace("\\", "\\\\").replace("\"", "\\\"")
+            """{"target":$seat,"role":"$escaped"}"""
+        }
+        humanSeatAi.submit("""{"guesses":[$items]}""")
+    }
+
     fun sendOpenPublicSpeech(text: String) {
         controller.liveControls.sendPublicSpeech(text)
     }

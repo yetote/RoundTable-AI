@@ -54,6 +54,9 @@ fun UIClocktowerTableScreen(
     onSubmitVote: (Boolean) -> Unit,
     onSubmitText: (String) -> Unit,
     onSubmitWhisperReply: ((Boolean) -> Unit)? = null,
+    onSubmitRole: ((String?) -> Unit)? = null,
+    onSubmitTargetAndRole: ((Int?, String) -> Unit)? = null,
+    onSubmitJugglerGuesses: ((List<Pair<Int, String>>) -> Unit)? = null,
     onAdvancePhase: (() -> Unit)? = null,
     onSendOpenPublicSpeech: ((String) -> Unit)? = null,
     onFirePublicSlayerShot: ((Int) -> Unit)? = null,
@@ -258,6 +261,9 @@ fun UIClocktowerTableScreen(
                             onSubmitVote = onSubmitVote,
                             onSubmitWhisperReply = onSubmitWhisperReply ?: {},
                             onSubmitText = onSubmitText,
+                            onSubmitRole = onSubmitRole ?: {},
+                            onSubmitTargetAndRole = onSubmitTargetAndRole ?: { _, _ -> },
+                            onSubmitJugglerGuesses = onSubmitJugglerGuesses ?: {},
                         )
                     }
                     state.canStorytellerLiveControl -> {

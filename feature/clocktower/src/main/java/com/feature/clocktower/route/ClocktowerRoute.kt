@@ -486,6 +486,9 @@ fun ClocktowerRoute(
                     onSubmitVote = viewModel::submitHumanVote,
                     onSubmitWhisperReply = viewModel::submitHumanWhisperReply,
                     onSubmitText = viewModel::submitHumanText,
+                    onSubmitRole = viewModel::submitHumanRole,
+                    onSubmitTargetAndRole = viewModel::submitHumanTargetAndRole,
+                    onSubmitJugglerGuesses = viewModel::submitHumanJugglerGuesses,
                     onAdvancePhase = viewModel::advancePhaseEarly,
                     onSendOpenPublicSpeech = viewModel::sendOpenPublicSpeech,
                     onFirePublicSlayerShot = viewModel::firePublicSlayerShot,
@@ -823,6 +826,25 @@ private fun mapTableState(
                 targets = req.validTargets.mapNotNull { seatMap[it] },
                 isStorytellerPick = true,
                 alertBanner = req.alertBanner,
+            )
+            is ClocktowerHumanRequest.RolePick -> UIClocktowerHumanAction.PickRole(
+                title = req.title,
+                subtitle = req.subtitle,
+                roleNames = req.roleNames,
+                allowPass = req.allowPass,
+            )
+            is ClocktowerHumanRequest.TargetAndRolePick -> UIClocktowerHumanAction.PickTargetAndRole(
+                title = req.title,
+                subtitle = req.subtitle,
+                targets = req.validTargets.mapNotNull { seatMap[it] },
+                roleNames = req.roleNames,
+                allowPass = req.allowPass,
+            )
+            is ClocktowerHumanRequest.JugglerPick -> UIClocktowerHumanAction.PickJugglerGuesses(
+                title = "杂耍艺人：公开猜测最多 5 位玩家身份",
+                subtitle = "分别选择座位与对应角色并添加猜测（最多 5 组），也可以直接跳过",
+                targets = req.validTargets.mapNotNull { seatMap[it] },
+                roleNames = req.roleNames,
             )
         }
     }

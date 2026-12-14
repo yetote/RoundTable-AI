@@ -336,6 +336,28 @@ sealed interface UIClocktowerHumanAction {
         val team: UIClocktowerTeam,
         val alertBanner: String? = null,
     ) : UIClocktowerHumanAction
+
+    data class PickRole(
+        val title: String,
+        val subtitle: String,
+        val roleNames: List<String>,
+        val allowPass: Boolean = true,
+    ) : UIClocktowerHumanAction
+
+    data class PickTargetAndRole(
+        val title: String,
+        val subtitle: String,
+        val targets: List<UIClocktowerSeat>,
+        val roleNames: List<String>,
+        val allowPass: Boolean = false,
+    ) : UIClocktowerHumanAction
+
+    data class PickJugglerGuesses(
+        val title: String,
+        val subtitle: String,
+        val targets: List<UIClocktowerSeat>,
+        val roleNames: List<String>,
+    ) : UIClocktowerHumanAction
 }
 
 data class UIClocktowerWhisperPair(

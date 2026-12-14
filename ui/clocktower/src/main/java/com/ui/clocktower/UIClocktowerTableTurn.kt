@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -75,6 +76,9 @@ internal fun ClocktowerTurnPanel(
     onSubmitVote: (Boolean) -> Unit,
     onSubmitWhisperReply: (Boolean) -> Unit = {},
     onSubmitText: (String) -> Unit,
+    onSubmitRole: (String?) -> Unit = {},
+    onSubmitTargetAndRole: (Int?, String) -> Unit = { _, _ -> },
+    onSubmitJugglerGuesses: (List<Pair<Int, String>>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val dockShape = RoundedCornerShape(topStart = UIRadiusCard, topEnd = UIRadiusCard)
@@ -688,6 +692,351 @@ internal fun ClocktowerTurnPanel(
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                         )
+                    }
+                }
+            }
+
+            is UIClocktowerHumanAction.PickRole -> {
+                var chosenRole by remember(action) { mutableStateOf<String?>(null) }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = action.title,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = textColor,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (action.allowPass) {
+                            Text(
+                                text = "跳过 / 不发动",
+                                fontSize = UITableTokens.FsMeta,
+                                fontWeight = FontWeight.SemiBold,
+                                color = textColor,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(ctrlFill)
+                                    .border(0.8.dp, ctrlBorder, RoundedCornerShape(50))
+                                    .clickable { onSubmitRole(null) }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                    if (action.subtitle.isNotBlank()) {
+                        Text(
+                            text = action.subtitle,
+                            fontSize = UITableTokens.FsMeta,
+                            color = dimColor,
+                            lineHeight = 16.sp,
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        action.roleNames.forEach { roleName ->
+                            val selected = chosenRole == roleName
+                            Text(
+                                text = roleName,
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) Color.White else accent,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (selected) accent else accent.copy(alpha = if (night) 0.18f else 0.10f))
+                                    .border(0.75.dp, accent.copy(alpha = if (selected) 0f else if (night) 0.42f else 0.25f), RoundedCornerShape(50))
+                                    .clickable { chosenRole = roleName }
+                                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+                    val activeRole = chosenRole
+                    if (activeRole != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(UIRadiusControl))
+                                .background(UIActionBrush)
+                                .clickable { onSubmitRole(activeRole) }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "确认选择【$activeRole】",
+                                fontSize = UITableTokens.FsAction,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                            )
+                        }
+                    }
+                }
+            }
+
+            is UIClocktowerHumanAction.PickTargetAndRole -> {
+                var chosenSeat by remember(action) { mutableStateOf<Int?>(null) }
+                var chosenRole by remember(action) { mutableStateOf<String?>(null) }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 340.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = action.title,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = textColor,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (action.allowPass) {
+                            Text(
+                                text = "跳过 / 不选",
+                                fontSize = UITableTokens.FsMeta,
+                                fontWeight = FontWeight.SemiBold,
+                                color = textColor,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(ctrlFill)
+                                    .border(0.8.dp, ctrlBorder, RoundedCornerShape(50))
+                                    .clickable { onSubmitTargetAndRole(null, "") }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                    if (action.subtitle.isNotBlank()) {
+                        Text(
+                            text = action.subtitle,
+                            fontSize = UITableTokens.FsMeta,
+                            color = dimColor,
+                            lineHeight = 16.sp,
+                        )
+                    }
+                    Text(text = "1. 选择玩家", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = dimColor)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        action.targets.forEach { t ->
+                            val picked = chosenSeat == t.seat
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (picked) accent else accent.copy(alpha = if (night) 0.18f else 0.10f))
+                                    .border(0.75.dp, accent.copy(alpha = if (picked) 0f else if (night) 0.42f else 0.25f), RoundedCornerShape(50))
+                                    .clickable { chosenSeat = t.seat }
+                                    .padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                UIAvatar(name = t.name, avatarPath = t.avatarPath, size = 20.dp, shape = CircleShape)
+                                Text(
+                                    text = "${t.seat}号 ${t.name}",
+                                    fontSize = UITableTokens.FsName,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (picked) Color.White else accent,
+                                )
+                            }
+                        }
+                    }
+                    Text(text = "2. 指定角色", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = dimColor)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        action.roleNames.forEach { roleName ->
+                            val picked = chosenRole == roleName
+                            Text(
+                                text = roleName,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (picked) FontWeight.Bold else FontWeight.Medium,
+                                color = if (picked) Color.White else accent,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (picked) accent else ctrlFill)
+                                    .border(0.7.dp, if (picked) accent else ctrlBorder, RoundedCornerShape(50))
+                                    .clickable { chosenRole = roleName }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    val activeSeat = chosenSeat
+                    val activeRole = chosenRole
+                    if (activeSeat != null && activeRole != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(UIRadiusControl))
+                                .background(UIActionBrush)
+                                .clickable { onSubmitTargetAndRole(activeSeat, activeRole) }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "确认选择 ${activeSeat}号 为【$activeRole】",
+                                fontSize = UITableTokens.FsAction,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                            )
+                        }
+                    }
+                }
+            }
+
+            is UIClocktowerHumanAction.PickJugglerGuesses -> {
+                var pendingSeat by remember(action) { mutableStateOf<Int?>(null) }
+                var pendingRole by remember(action) { mutableStateOf<String?>(null) }
+                val guesses = remember(action) { mutableStateListOf<Pair<Int, String>>() }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 340.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${action.title}（${guesses.size}/5）",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = textColor,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "跳过猜测",
+                            fontSize = UITableTokens.FsMeta,
+                            fontWeight = FontWeight.SemiBold,
+                            color = textColor,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(ctrlFill)
+                                .border(0.8.dp, ctrlBorder, RoundedCornerShape(50))
+                                .clickable { onSubmitJugglerGuesses(emptyList()) }
+                                .padding(horizontal = 11.dp, vertical = 5.dp),
+                        )
+                    }
+                    if (guesses.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            guesses.forEachIndexed { idx, (s, r) ->
+                                Text(
+                                    text = "${s}号=$r ✕",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = accent,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(accent.copy(alpha = if (night) 0.22f else 0.12f))
+                                        .border(0.7.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(50))
+                                        .clickable { guesses.removeAt(idx) }
+                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                    if (guesses.size < 5) {
+                        Text(text = "选择玩家与猜测角色", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = dimColor)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            action.targets.forEach { t ->
+                                val picked = pendingSeat == t.seat
+                                Text(
+                                    text = "${t.seat}号 ${t.name}",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (picked) Color.White else accent,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (picked) accent else ctrlFill)
+                                        .border(0.7.dp, if (picked) accent else ctrlBorder, RoundedCornerShape(50))
+                                        .clickable { pendingSeat = t.seat }
+                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            action.roleNames.forEach { roleName ->
+                                val picked = pendingRole == roleName
+                                Text(
+                                    text = roleName,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (picked) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (picked) Color.White else accent,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (picked) accent else ctrlFill)
+                                        .border(0.7.dp, if (picked) accent else ctrlBorder, RoundedCornerShape(50))
+                                        .clickable { pendingRole = roleName }
+                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                        val s = pendingSeat
+                        val r = pendingRole
+                        if (s != null && r != null) {
+                            Text(
+                                text = "+ 添加「${s}号是【$r】」",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accent,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(accent.copy(alpha = if (night) 0.22f else 0.12f))
+                                    .border(0.75.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(50))
+                                    .clickable {
+                                        val existingIdx = guesses.indexOfFirst { it.first == s }
+                                        if (existingIdx >= 0) guesses[existingIdx] = s to r
+                                        else guesses += (s to r)
+                                        pendingSeat = null
+                                        pendingRole = null
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                    if (guesses.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(UIRadiusControl))
+                                .background(UIActionBrush)
+                                .clickable { onSubmitJugglerGuesses(guesses.toList()) }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "公开提交 ${guesses.size} 组猜测",
+                                fontSize = UITableTokens.FsAction,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                            )
+                        }
                     }
                 }
             }

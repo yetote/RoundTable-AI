@@ -1203,12 +1203,13 @@ class ClocktowerGrimoireTest {
         assertTrue("保留邪恶阵营的镇民牌必须提示代表邪恶阵营", p2.contains("邪恶阵营（已转变/原阵营保留）") && p2.contains("你代表【邪恶阵营】作战"))
         assertTrue("主谋额外日应写明结算规则", p2.contains("【主谋额外日状态】") && p2.contains("善良阵营获胜"))
 
-        // 莽夫依次被邪恶与善良能力者选中，两次阵营反转均应写入 storyHints
+        // 莽夫依次在不同夜晚被邪恶与善良能力者首位选中，两次阵营反转均应写入 storyHints
         val goonToEvil = game.copy(phase = ClocktowerPhase.OTHER_NIGHT).applyPoison(targetSeat = 3, actorSeat = 5)
         assertTrue(goonToEvil.player(3).isEvil)
         assertTrue(goonToEvil.storyHints[3]?.last()?.contains("邪恶阵营") == true)
 
-        val goonBackGood = goonToEvil.applyMonkProtect(monkSeat = 1, targetSeat = 3)
+        val goonBackGood = goonToEvil.copy(day = 3, goonTriggeredTonight = false)
+            .applyMonkProtect(monkSeat = 1, targetSeat = 3)
         assertFalse(goonBackGood.player(3).isEvil)
         assertTrue(goonBackGood.storyHints[3]?.last()?.contains("善良阵营") == true)
 
@@ -1343,5 +1344,155 @@ class ClocktowerGrimoireTest {
         assertTrue(after.dayPublicCompletedActions.isEmpty())
         assertTrue(after.publicPendingMentionsToday.isEmpty())
         assertTrue(after.publicHistory.any { it.contains("【说书人违规处决】2 号因「场外泄密」被说书人当场处决") })
+    }
+
+    @Test
+    fun `哲学家变身限次角色保留可用状态且理发师互换重置限次`() {
+        val players = samplePlayers(
+            listOf(
+                ClocktowerRole.PHILOSOPHER,
+                ClocktowerRole.PROFESSOR,
+                ClocktowerRole.CLOCKMAKER,
+                ClocktowerRole.WITCH,
+                ClocktowerRole.VORTEX,
+            ),
+        ).map { if (it.seat == 3) it.copy(alive = false) else it }
+        val game = ClocktowerGame(day = 2, phase = ClocktowerPhase.OTHER_NIGHT, players = players, script = ClocktowerScript.SECTS_AND_VIOLETS)
+        val afterPhil = game.applyPhilosopher(1, ClocktowerRole.PROFESSOR)
+        assertEquals(ClocktowerRole.PROFESSOR, afterPhil.player(1).effectiveRole)
+        assertFalse("变身为教授后新角色限次状态应重置为可用", afterPhil.player(1).abilityUsed)
+        assertTrue("原教授应因哲学家变身而醉酒", afterPhil.player(2).drunk)
+
+        val (afterRevive, revived) = afterPhil.applyProfessorRevive(1, 3)
+        assertTrue("哲学家变身的教授应能成功复活镇民", revived)
+        assertTrue(afterRevive.player(3).alive)
+
+        // 醉酒哲学家变身失败时标记已用过
+        val drunkPhil = game.copy(players = game.players.map { if (it.seat == 1) it.copy(drunk = true) else it })
+            .applyPhilosopher(1, ClocktowerRole.PROFESSOR)
+        assertEquals(ClocktowerRole.PHILOSOPHER, drunkPhil.player(1).effectiveRole)
+        assertTrue(drunkPhil.player(1).abilityUsed)
+
+        // 理发师互换角色后重置限次标志
+        val usedSlayer = game.copy(
+            players = game.players.map { if (it.seat == 1) it.copy(slayerUsed = true, abilityUsed = true) else it },
+        ).applyBarberSwap(1, 3)
+        assertFalse(usedSlayer.player(3).slayerUsed)
+        assertFalse(usedSlayer.player(3).abilityUsed)
+    }
+
+    @Test
+    fun `莽夫每晚仅第一名选定者醉酒_诺达鲺醉毒时关闭毒光环_猎手射僵怖先假死且夜杀触发红唇`() {
+        val goonGame = ClocktowerGame(
+            day = 2,
+            phase = ClocktowerPhase.OTHER_NIGHT,
+            players = samplePlayers(
+                listOf(
+                    ClocktowerRole.MONK,
+                    ClocktowerRole.GOON,
+                    ClocktowerRole.NO_DASHII,
+                    ClocktowerRole.POISONER,
+                    ClocktowerRole.EMPATH,
+                ),
+            ),
+            script = ClocktowerScript.ALL_STARS,
+        )
+        // 第1个选莽夫：僧侣(1号)保护2号 -> 1号醉酒，莽夫转善良，goonTriggeredTonight = true
+        val afterFirst = goonGame.applyMonkProtect(1, 2)
+        assertTrue(afterFirst.player(1).drunk)
+        assertFalse(afterFirst.player(2).isEvil)
+        assertTrue(afterFirst.goonTriggeredTonight)
+
+        // 同夜第2个选莽夫：恶魔(3号)击杀2号 -> 不再触发莽夫免疫，2号正常死亡且3号不醉
+        val afterSecond = afterFirst.resolveSingleNightKill(2, killerSeat = 3, byDemon = true, random = Random(1))
+        assertFalse(afterSecond.game.player(3).drunk)
+        assertEquals(listOf(2), afterSecond.diedSeats)
+        assertFalse(afterSecond.game.player(2).alive)
+
+        // 诺-达鲺醉酒时邻近镇民不应中毒
+        val ndDrunk = goonGame.copy(
+            players = goonGame.players.map { if (it.seat == 3) it.copy(drunk = true) else it },
+        ).refreshPassiveAuras()
+        assertFalse("诺-达鲺醉酒时不应对邻居散发中毒光环", ndDrunk.player(5).poisonedUntilEnd)
+
+        // 猎手射中未假死的僵怖 -> 进入首次假死状态而非直接终局
+        val zomGame = ClocktowerGame(
+            players = samplePlayers(
+                listOf(
+                    ClocktowerRole.SLAYER,
+                    ClocktowerRole.EMPATH,
+                    ClocktowerRole.MASTERMIND,
+                    ClocktowerRole.FOOL,
+                    ClocktowerRole.ZOMBUUL,
+                ),
+            ),
+            script = ClocktowerScript.ALL_STARS,
+        )
+        val shotZom = zomGame.applySlayerShot(1, 5, Random(1))
+        assertTrue(shotZom.targetDied)
+        assertFalse(shotZom.game.isFinished)
+        assertTrue(shotZom.game.player(5).zombuulPseudoDead)
+
+        // 假死僵怖被第二次处决时，存活主谋仍应触发额外一天
+        val secondExec = shotZom.game.copy(onTheBlockSeat = 5, onTheBlockVotes = 3)
+            .settleDuskAndAdvanceNight(Random(1))
+        assertFalse("主谋在场时僵怖真死应进入额外一天", secondExec.isFinished)
+        assertTrue(secondExec.mastermindExtraDay)
+
+        // 夜间非恶魔击杀（如造谣者）在5人存活时杀死恶魔，应由红唇女郎继位
+        val swGame = ClocktowerGame(
+            day = 2,
+            phase = ClocktowerPhase.OTHER_NIGHT,
+            players = samplePlayers(
+                listOf(
+                    ClocktowerRole.GOSSIP,
+                    ClocktowerRole.EMPATH,
+                    ClocktowerRole.SOLDIER,
+                    ClocktowerRole.SCARLET_WOMAN,
+                    ClocktowerRole.IMP,
+                ),
+            ),
+            script = ClocktowerScript.ALL_STARS,
+        )
+        val nightKillImp = swGame.resolveSingleNightKill(5, killerSeat = null, byDemon = false, random = Random(1))
+        assertEquals(4, nightKillImp.scarletSuccessionSeat)
+        assertFalse(nightKillImp.game.isFinished)
+        assertEquals(ClocktowerRole.IMP, nightKillImp.game.player(4).effectiveRole)
+    }
+
+    @Test
+    fun `涡流在场时边界值下镇民能力信息仍必为假`() {
+        // 厨师0对邪恶（邪恶分散就座）、钟表匠距1、占卜师必命中恶魔、图书管理员0外来者、神谕者1/1邪恶死亡
+        val players = listOf(
+            ClocktowerPlayer(1, "f1", "P1", trueRole = ClocktowerRole.CHEF),
+            ClocktowerPlayer(2, "f2", "P2", trueRole = ClocktowerRole.VORTEX),
+            ClocktowerPlayer(3, "f3", "P3", trueRole = ClocktowerRole.CLOCKMAKER),
+            ClocktowerPlayer(4, "f4", "P4", trueRole = ClocktowerRole.EVIL_TWIN, alive = false),
+            ClocktowerPlayer(5, "f5", "P5", trueRole = ClocktowerRole.FORTUNE_TELLER),
+            ClocktowerPlayer(6, "f6", "P6", trueRole = ClocktowerRole.LIBRARIAN),
+            ClocktowerPlayer(7, "f7", "P7", trueRole = ClocktowerRole.ORACLE),
+            ClocktowerPlayer(8, "f8", "P8", trueRole = ClocktowerRole.SAGE),
+        )
+        val game = ClocktowerGame(
+            day = 2,
+            phase = ClocktowerPhase.OTHER_NIGHT,
+            players = players,
+            script = ClocktowerScript.SECTS_AND_VIOLETS,
+            jugglerGuesses = (1..5).associateWith { players[it - 1].effectiveRole },
+            jugglerCorrectCount = 5,
+        )
+        repeat(15) { seed ->
+            val r = Random(seed)
+            assertFalse("涡流下厨师0对不得报0", game.computeNightInfo(1, random = r).contains("共有 0 对"))
+            assertFalse("涡流下钟表匠距2不得报2", game.computeNightInfo(3, random = r).contains("相隔 2 步"))
+            assertTrue("涡流下占卜师查到真恶魔必报否", game.computeNightInfo(5, targetA = 1, targetB = 2, random = r).contains("未检测到恶魔（否）"))
+            assertFalse("涡流下图书管理员0外来者不得报无外来者", game.computeNightInfo(6, random = r).contains("没有任何外来者"))
+            assertFalse("涡流下神谕者1/1死邪不得报1人", game.computeNightInfo(7, random = r).contains("共有 1 人是邪恶"))
+            assertFalse("涡流下贤者不得包含真恶魔2号", game.computeNightInfo(8, random = r).contains("2 号"))
+        }
+        val jugglerGame = game.copy(
+            players = game.players.map { if (it.seat == 6) it.copy(effectiveRole = ClocktowerRole.JUGGLER, apparentRole = ClocktowerRole.JUGGLER) else it },
+        )
+        assertTrue("涡流下杂耍全中5个必报4个", jugglerGame.computeNightInfo(6, random = Random(1)).contains("命中了 4 个"))
     }
 }

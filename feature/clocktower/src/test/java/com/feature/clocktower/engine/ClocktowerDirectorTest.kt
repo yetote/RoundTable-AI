@@ -4218,5 +4218,440 @@ class ClocktowerDirectorTest {
             "应留下说书人违规处决播报",
             res.transcript.any { it.kind == ClocktowerMsgKind.STORYTELLER && it.text.contains("【说书人违规处决】3 号因「违背疯狂限制」") },
         )
+        assertFalse(
+            "公聊阶段违规处决入夜后，不得再触发杂耍艺人或猎手等残留日间收尾行动",
+            res.transcript.any { it.text.contains("杂耍艺人") || it.text.contains("猎手") },
+        )
+    }
+
+    @Test
+    fun `舞蛇人首夜命中普卡后新普卡当夜仍下毒_他夜命中恶魔新恶魔仍击杀_哲学家变筑梦师与驱魔人当夜行动`() = runBlocking {
+        // 1. 首夜舞蛇人(1)命中普卡(5) -> 1成为普卡并首夜下毒3号
+        val firstNightPlayers = listOf(
+            ClocktowerPlayer(1, "f1", "P1", trueRole = ClocktowerRole.SNAKE_CHARMER),
+            ClocktowerPlayer(2, "f2", "P2", trueRole = ClocktowerRole.CLOCKMAKER),
+            ClocktowerPlayer(3, "f3", "P3", trueRole = ClocktowerRole.EMPATH),
+            ClocktowerPlayer(4, "f4", "P4", trueRole = ClocktowerRole.WITCH),
+            ClocktowerPlayer(5, "f5", "P5", trueRole = ClocktowerRole.PUKKA),
+        )
+        val firstAgents = firstNightPlayers.associate { p ->
+            p.seat to ClocktowerSeatAgent(
+                p.friendId, "mock", false,
+                object : IAI {
+                    override var brandName = "AI"
+                    override var company = "AI"
+                    override var modelSet = mutableSetOf<String>()
+                    override val supportsJsonMode = true
+                    override suspend fun requestModel() = Unit
+                    @Suppress("DEPRECATION")
+                    override suspend fun chat(message: String, model: String) = ""
+                    override suspend fun chat(
+                        messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                        enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+                    ): String {
+                        val action = messages.lastOrNull()?.content.orEmpty()
+                            .substringAfterLast("【当前轮到你的行动要求】", "")
+                        return when {
+                            action.contains("舞蛇人") -> """{"target":5,"reason":"查5"}"""
+                            action.contains("普卡") -> """{"target":3,"reason":"毒3"}"""
+                            else -> """{"target":2,"reason":"默认"}"""
+                        }
+                    }
+                    override fun chatStream(
+                        messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                        enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+                    ): Flow<ChatDelta> = flow { emit(ChatDelta(content = "发言")) }
+                },
+            )
+        }
+        var dawnAfterFirst: ClocktowerTable? = null
+        val job1 = launch {
+            ClocktowerDirector(
+                agents = firstAgents,
+                random = Random(1),
+                pacing = TablePacing(TableTurnLimit.FAST),
+                streamIntervalMs = 0L,
+                duskPauseMs = 0L,
+            ).play(ClocktowerTable(game = ClocktowerGame(day = 1, phase = ClocktowerPhase.FIRST_NIGHT, players = firstNightPlayers, script = ClocktowerScript.ALL_STARS))) { updated ->
+                if (updated.game.phase != ClocktowerPhase.FIRST_NIGHT) {
+                    dawnAfterFirst = updated
+                    throw CancellationException("stop at dawn")
+                }
+            }
+        }
+        try { job1.join() } catch (_: CancellationException) {}
+        val g1 = dawnAfterFirst!!.game
+        assertEquals("1号舞蛇人应成为新普卡", ClocktowerRole.PUKKA, g1.player(1).effectiveRole)
+        assertEquals("新普卡首夜仍应完成下毒，pukkaPoisonedSeat=3", 3, g1.pukkaPoisonedSeat)
+        assertTrue("3号应已中毒", g1.player(3).poisoned)
+
+        // 2. 他夜(梦陨春宵)：哲学家(1)变身筑梦师后当夜唤醒查验；舞蛇人(2)命中涡流(5)后新涡流当夜仍唤醒击杀
+        val otherNightPlayers = listOf(
+            ClocktowerPlayer(1, "f1", "P1", trueRole = ClocktowerRole.PHILOSOPHER),
+            ClocktowerPlayer(2, "f2", "P2", trueRole = ClocktowerRole.SNAKE_CHARMER),
+            ClocktowerPlayer(3, "f3", "P3", trueRole = ClocktowerRole.CLOCKMAKER),
+            ClocktowerPlayer(4, "f4", "P4", trueRole = ClocktowerRole.WITCH),
+            ClocktowerPlayer(5, "f5", "P5", trueRole = ClocktowerRole.VORTEX),
+        )
+        val otherAgents = otherNightPlayers.associate { p ->
+            p.seat to ClocktowerSeatAgent(
+                p.friendId, "mock", false,
+                object : IAI {
+                    override var brandName = "AI"
+                    override var company = "AI"
+                    override var modelSet = mutableSetOf<String>()
+                    override val supportsJsonMode = true
+                    override suspend fun requestModel() = Unit
+                    @Suppress("DEPRECATION")
+                    override suspend fun chat(message: String, model: String) = ""
+                    override suspend fun chat(
+                        messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                        enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+                    ): String {
+                        val action = messages.lastOrNull()?.content.orEmpty()
+                            .substringAfterLast("【当前轮到你的行动要求】", "")
+                        return when {
+                            action.contains("【哲学家】") -> """{"role":"筑梦师","reason":"变筑梦师"}"""
+                            action.contains("【筑梦师】") -> """{"target":4,"reason":"查4"}"""
+                            action.contains("【舞蛇人】") -> """{"target":5,"reason":"换5"}"""
+                            action.contains("【涡流】") -> """{"target":3,"reason":"杀3"}"""
+                            else -> """{"target":1,"reason":"默认"}"""
+                        }
+                    }
+                    override fun chatStream(
+                        messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                        enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+                    ): Flow<ChatDelta> = flow { emit(ChatDelta(content = "发言")) }
+                },
+            )
+        }
+        var dawnAfterOther: ClocktowerTable? = null
+        val job2 = launch {
+            ClocktowerDirector(
+                agents = otherAgents,
+                random = Random(1),
+                pacing = TablePacing(TableTurnLimit.FAST),
+                streamIntervalMs = 0L,
+                duskPauseMs = 0L,
+            ).play(ClocktowerTable(game = ClocktowerGame(day = 2, phase = ClocktowerPhase.OTHER_NIGHT, players = otherNightPlayers, script = ClocktowerScript.SECTS_AND_VIOLETS))) { updated ->
+                if (updated.game.phase != ClocktowerPhase.OTHER_NIGHT) {
+                    dawnAfterOther = updated
+                    throw CancellationException("stop at dawn2")
+                }
+            }
+        }
+        try { job2.join() } catch (_: CancellationException) {}
+        val g2 = dawnAfterOther!!.game
+        assertEquals("1号哲学家当夜应变为筑梦师", ClocktowerRole.DREAMER, g2.player(1).effectiveRole)
+        assertTrue(
+            "1号哲学家当夜变身筑梦师后应立即查验4号并收到夜间信息",
+            g2.storyHints[1].orEmpty().any { it.contains("筑梦师") && it.contains("4") },
+        )
+        assertEquals("2号舞蛇人当夜变身涡流后应成功击杀3号", false, g2.player(3).alive)
+
+        // 3. 他夜(黯月初升)：哲学家来源的驱魔人(1)即使已有 registeredWokeTonight 也仍可驱魔普卡(5)并阻止下毒
+        val exorcistPlayers = listOf(
+            ClocktowerPlayer(1, "f1", "P1", trueRole = ClocktowerRole.PHILOSOPHER, effectiveRole = ClocktowerRole.EXORCIST, apparentRole = ClocktowerRole.EXORCIST, philosopherOriginalRole = ClocktowerRole.PHILOSOPHER, registeredWokeTonight = true),
+            ClocktowerPlayer(2, "f2", "P2", trueRole = ClocktowerRole.CHAMBERMAID),
+            ClocktowerPlayer(3, "f3", "P3", trueRole = ClocktowerRole.GAMBLER),
+            ClocktowerPlayer(4, "f4", "P4", trueRole = ClocktowerRole.ASSASSIN),
+            ClocktowerPlayer(5, "f5", "P5", trueRole = ClocktowerRole.PUKKA),
+        )
+        val exAgents = exorcistPlayers.associate { p ->
+            p.seat to ClocktowerSeatAgent(
+                p.friendId, "mock", false,
+                object : IAI {
+                    override var brandName = "AI"
+                    override var company = "AI"
+                    override var modelSet = mutableSetOf<String>()
+                    override val supportsJsonMode = true
+                    override suspend fun requestModel() = Unit
+                    @Suppress("DEPRECATION")
+                    override suspend fun chat(message: String, model: String) = ""
+                    override suspend fun chat(
+                        messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                        enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+                    ): String {
+                        val action = messages.lastOrNull()?.content.orEmpty()
+                            .substringAfterLast("【当前轮到你的行动要求】", "")
+                        return when {
+                            action.contains("【驱魔人】") -> """{"target":5,"reason":"驱魔5"}"""
+                            else -> """{"target":2,"reason":"默认"}"""
+                        }
+                    }
+                    override fun chatStream(
+                        messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                        enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+                    ): Flow<ChatDelta> = flow { emit(ChatDelta(content = "发言")) }
+                },
+            )
+        }
+        var dawnAfterEx: ClocktowerTable? = null
+        val job3 = launch {
+            ClocktowerDirector(
+                agents = exAgents,
+                random = Random(1),
+                pacing = TablePacing(TableTurnLimit.FAST),
+                streamIntervalMs = 0L,
+                duskPauseMs = 0L,
+            ).play(ClocktowerTable(game = ClocktowerGame(day = 2, phase = ClocktowerPhase.OTHER_NIGHT, players = exorcistPlayers, script = ClocktowerScript.BAD_MOON_RISING))) { updated ->
+                if (updated.game.phase != ClocktowerPhase.OTHER_NIGHT) {
+                    dawnAfterEx = updated
+                    throw CancellationException("stop at dawn3")
+                }
+            }
+        }
+        try { job3.join() } catch (_: CancellationException) {}
+        val g3 = dawnAfterEx!!.game
+        assertEquals("即使 registeredWokeTonight=true，驱魔人仍应在本夜执行并记录 exorcistLastTarget=5", 5, g3.exorcistLastTarget)
+        assertNull("普卡被驱魔人命中后本夜不得下毒新目标", g3.pukkaPoisonedSeat)
+    }
+
+    @Test
+    fun `死亡造谣者夜晚不杀人_死亡管家幽灵票不受主人限制_人类赌徒侍臣杂耍艺人正常提交`() = runBlocking {
+        // 1. 死亡管家幽灵票不进入 wave2 且投票不受主人弃权限制
+        val butlerPlayers = listOf(
+            ClocktowerPlayer(1, "f1", "P1", trueRole = ClocktowerRole.WASHERWOMAN),
+            ClocktowerPlayer(2, "f2", "P2", trueRole = ClocktowerRole.BUTLER, alive = false, butlerMasterSeat = 1),
+            ClocktowerPlayer(3, "f3", "P3", trueRole = ClocktowerRole.IMP),
+        )
+        val (w1, w2) = partitionVoteWaves(listOf(1, 2, 3), ClocktowerGame(players = butlerPlayers))
+        assertTrue("死亡管家不应受主人投票波次限制", 2 in w1 && w2.isEmpty())
+
+        // 2. 死亡造谣者即使白天造过谣，当晚也不得触发杀人
+        val deadGossipPlayers = listOf(
+            ClocktowerPlayer(1, "f1", "P1", trueRole = ClocktowerRole.GOSSIP, alive = false),
+            ClocktowerPlayer(2, "f2", "P2", trueRole = ClocktowerRole.CLOCKMAKER),
+            ClocktowerPlayer(3, "f3", "P3", trueRole = ClocktowerRole.EMPATH),
+            ClocktowerPlayer(4, "f4", "P4", trueRole = ClocktowerRole.WITCH),
+            ClocktowerPlayer(5, "f5", "P5", trueRole = ClocktowerRole.PUKKA),
+        )
+        val stAi = object : IAI {
+            override var brandName = "ST"
+            override var company = "ST"
+            override var modelSet = mutableSetOf<String>()
+            override suspend fun requestModel() = Unit
+            @Suppress("DEPRECATION")
+            override suspend fun chat(message: String, model: String) = """{"target":2}"""
+            override suspend fun chat(
+                messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+            ): String = """{"target":2}"""
+        }
+        val gossipTable = ClocktowerTable(
+            game = ClocktowerGame(
+                day = 2,
+                phase = ClocktowerPhase.OTHER_NIGHT,
+                players = deadGossipPlayers,
+                script = ClocktowerScript.BAD_MOON_RISING,
+                humanStoryteller = true,
+                gossipStatementToday = "5号是恶魔",
+                gossipSpeakerSeatToday = 1,
+                nightProgressStep = 5,
+            ),
+        )
+        val dummyAgents = deadGossipPlayers.associate { p ->
+            p.seat to ClocktowerSeatAgent(
+                p.friendId, "mock", false,
+                object : IAI {
+                    override var brandName = "AI"
+                    override var company = "AI"
+                    override var modelSet = mutableSetOf<String>()
+                    override suspend fun requestModel() = Unit
+                    @Suppress("DEPRECATION")
+                    override suspend fun chat(message: String, model: String) = ""
+                    override suspend fun chat(
+                        messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                        enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+                    ): String = """{"target":null}"""
+                    override fun chatStream(
+                        messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                        enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+                    ): Flow<ChatDelta> = flow { emit(ChatDelta(content = "发言")) }
+                },
+            )
+        }
+        val gossipAlerts = mutableListOf<String>()
+        var dawnGossip: ClocktowerTable? = null
+        val jobG = launch {
+            ClocktowerDirector(
+                agents = dummyAgents,
+                random = Random(1),
+                pacing = TablePacing(TableTurnLimit.FAST),
+                storytellerAi = stAi,
+                streamIntervalMs = 0L,
+                duskPauseMs = 0L,
+                onHumanRequest = { req ->
+                    if (req is ClocktowerHumanRequest.StorytellerTargetPick && req.alertBanner != null) {
+                        gossipAlerts += req.alertBanner
+                    }
+                },
+            ).play(gossipTable) { updated ->
+                if (updated.game.phase != ClocktowerPhase.OTHER_NIGHT) {
+                    dawnGossip = updated
+                    throw CancellationException("stop")
+                }
+            }
+        }
+        try { kotlinx.coroutines.withTimeout(5_000L) { jobG.join() } } catch (_: CancellationException) {}
+        assertTrue("已死亡造谣者应弹出失效警告", gossipAlerts.any { it.contains("今日已死亡") })
+        assertTrue("已死亡造谣者不得杀死2号", dawnGossip!!.game.player(2).alive)
+
+        // 3. 人类扮演赌徒/侍臣/杂耍艺人时接收正确的结构化请求并按提交JSON生效
+        val seenRequests = mutableListOf<ClocktowerHumanRequest>()
+        val humanAi = TableHumanSeatAI()
+        val testScope = this
+        fun respondAsync(reply: String) {
+            testScope.launch {
+                while (!humanAi.waiting) kotlinx.coroutines.delay(5L)
+                humanAi.submit(reply)
+            }
+        }
+        val mixedPlayers = listOf(
+            ClocktowerPlayer(1, "__self__", "我", trueRole = ClocktowerRole.GAMBLER, isHuman = true),
+            ClocktowerPlayer(2, "f2", "P2", trueRole = ClocktowerRole.COURTIER),
+            ClocktowerPlayer(3, "f3", "P3", trueRole = ClocktowerRole.CLOCKMAKER),
+            ClocktowerPlayer(4, "f4", "P4", trueRole = ClocktowerRole.WITCH),
+            ClocktowerPlayer(5, "f5", "P5", trueRole = ClocktowerRole.PUKKA),
+        )
+        val mixedAgents = mixedPlayers.associate { p ->
+            p.seat to ClocktowerSeatAgent(
+                p.friendId, "mock", false,
+                if (p.isHuman) humanAi else dummyAgents.getValue(p.seat).ai,
+            )
+        }
+        var afterGamblerNight: ClocktowerTable? = null
+        val jobH = launch {
+            ClocktowerDirector(
+                agents = mixedAgents,
+                random = Random(1),
+                pacing = TablePacing(TableTurnLimit.FAST),
+                streamIntervalMs = 0L,
+                duskPauseMs = 0L,
+                onHumanRequest = { req ->
+                    if (req != null) {
+                        seenRequests += req
+                        when (req) {
+                            is ClocktowerHumanRequest.TargetAndRolePick ->
+                                respondAsync("""{"target":3,"role":"钟表匠"}""")
+                            is ClocktowerHumanRequest.RolePick ->
+                                respondAsync("""{"role":"普卡"}""")
+                            else -> respondAsync("""{"target":null}""")
+                        }
+                    }
+                },
+            ).play(ClocktowerTable(game = ClocktowerGame(day = 2, phase = ClocktowerPhase.OTHER_NIGHT, players = mixedPlayers, script = ClocktowerScript.ALL_STARS))) { updated ->
+                if (updated.game.phase != ClocktowerPhase.OTHER_NIGHT) {
+                    afterGamblerNight = updated
+                    throw CancellationException("stop")
+                }
+            }
+        }
+        try { kotlinx.coroutines.withTimeout(5_000L) { jobH.join() } } catch (_: CancellationException) {}
+        assertTrue("人类赌徒应收到 TargetAndRolePick", seenRequests.any { it is ClocktowerHumanRequest.TargetAndRolePick })
+        assertTrue("人类赌徒猜对3号为钟表匠后应存活", afterGamblerNight!!.game.player(1).alive)
+
+        // 4. 人类侍臣(RolePick)与人类杂耍艺人(JugglerPick)验证
+        val jugglerRequests = mutableListOf<ClocktowerHumanRequest>()
+        val humanCourtierJuggler = listOf(
+            ClocktowerPlayer(1, "__self__", "我", trueRole = ClocktowerRole.COURTIER, isHuman = true),
+            ClocktowerPlayer(2, "f2", "P2", trueRole = ClocktowerRole.CLOCKMAKER),
+            ClocktowerPlayer(3, "f3", "P3", trueRole = ClocktowerRole.EMPATH),
+            ClocktowerPlayer(4, "f4", "P4", trueRole = ClocktowerRole.WITCH),
+            ClocktowerPlayer(5, "f5", "P5", trueRole = ClocktowerRole.IMP),
+        )
+        val cjAgents = humanCourtierJuggler.associate { p ->
+            p.seat to ClocktowerSeatAgent(
+                p.friendId, "mock", false,
+                if (p.isHuman) humanAi else dummyAgents.getValue(p.seat).ai,
+            )
+        }
+        var afterCourtierNight: ClocktowerTable? = null
+        val jobC = launch {
+            ClocktowerDirector(
+                agents = cjAgents,
+                random = Random(1),
+                pacing = TablePacing(TableTurnLimit.FAST),
+                streamIntervalMs = 0L,
+                duskPauseMs = 0L,
+                onHumanRequest = { req ->
+                    if (req != null) {
+                        jugglerRequests += req
+                        when (req) {
+                            is ClocktowerHumanRequest.RolePick -> respondAsync("""{"role":"小恶魔"}""")
+                            else -> respondAsync("""{"target":null}""")
+                        }
+                    }
+                },
+            ).play(ClocktowerTable(game = ClocktowerGame(day = 1, phase = ClocktowerPhase.FIRST_NIGHT, players = humanCourtierJuggler, script = ClocktowerScript.ALL_STARS))) { updated ->
+                if (updated.game.phase != ClocktowerPhase.FIRST_NIGHT) {
+                    afterCourtierNight = updated
+                    throw CancellationException("stop")
+                }
+            }
+        }
+        try { kotlinx.coroutines.withTimeout(5_000L) { jobC.join() } } catch (_: CancellationException) {}
+        assertTrue("人类侍臣应收到 RolePick", jugglerRequests.any { it is ClocktowerHumanRequest.RolePick })
+        assertTrue("人类侍臣指定小恶魔后 5 号应醉酒", afterCourtierNight!!.game.player(5).drunk)
+
+        val jugglerPlayers = listOf(
+            ClocktowerPlayer(1, "__self__", "我", trueRole = ClocktowerRole.JUGGLER, isHuman = true),
+            ClocktowerPlayer(2, "f2", "P2", trueRole = ClocktowerRole.CLOCKMAKER),
+            ClocktowerPlayer(3, "f3", "P3", trueRole = ClocktowerRole.EMPATH),
+            ClocktowerPlayer(4, "f4", "P4", trueRole = ClocktowerRole.WITCH),
+            ClocktowerPlayer(5, "f5", "P5", trueRole = ClocktowerRole.VORTEX),
+        )
+        val jAgents = jugglerPlayers.associate { p ->
+            p.seat to ClocktowerSeatAgent(
+                p.friendId, "mock", false,
+                if (p.isHuman) humanAi else object : IAI {
+                    override var brandName = "AI"
+                    override var company = "AI"
+                    override var modelSet = mutableSetOf<String>()
+                    override val supportsJsonMode = true
+                    override suspend fun requestModel() = Unit
+                    @Suppress("DEPRECATION")
+                    override suspend fun chat(message: String, model: String) = ""
+                    override suspend fun chat(
+                        messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                        enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+                    ): String = """{"target":null}"""
+                    override fun chatStream(
+                        messages: List<ChatMessage>, model: String, systemPrompt: String?,
+                        enableThinking: Boolean, jsonMode: Boolean, webSearch: Boolean,
+                    ): Flow<ChatDelta> = flow { emit(ChatDelta(content = "跳过")) }
+                },
+            )
+        }
+        val jReqs = mutableListOf<ClocktowerHumanRequest>()
+        var afterPublic: ClocktowerTable? = null
+        val jobJ = launch {
+            ClocktowerDirector(
+                agents = jAgents,
+                random = Random(1),
+                pacing = TablePacing(TableTurnLimit.FAST),
+                streamIntervalMs = 0L,
+                duskPauseMs = 0L,
+                onHumanRequest = { req ->
+                    if (req != null) {
+                        jReqs += req
+                        when (req) {
+                            is ClocktowerHumanRequest.JugglerPick ->
+                                respondAsync("""{"guesses":[{"target":2,"role":"钟表匠"},{"target":5,"role":"涡流"}]}""")
+                            is ClocktowerHumanRequest.PublicSpeech -> respondAsync("我先听大家聊。")
+                            else -> respondAsync("""{"target":null}""")
+                        }
+                    }
+                },
+            ).play(ClocktowerTable(game = ClocktowerGame(day = 1, phase = ClocktowerPhase.DAY_PUBLIC, players = jugglerPlayers, script = ClocktowerScript.SECTS_AND_VIOLETS))) { updated ->
+                if (updated.game.phase != ClocktowerPhase.DAY_PUBLIC) {
+                    afterPublic = updated
+                    throw CancellationException("stop")
+                }
+            }
+        }
+        try { kotlinx.coroutines.withTimeout(5_000L) { jobJ.join() } } catch (_: CancellationException) {}
+        assertTrue("人类杂耍艺人应收到 JugglerPick", jReqs.any { it is ClocktowerHumanRequest.JugglerPick })
+        assertEquals(2, afterPublic!!.game.jugglerCorrectCount)
     }
 }
