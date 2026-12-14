@@ -35,9 +35,13 @@
 
 ## 📸 界面预览
 
-| 智能体首页（Starry 主题） | 桌游聚合卡片 | 狼人杀牌桌（12 人白狼王骑士局） |
+| 智能体首页（Starry 主题） | 桌游聚合卡片（Atelier Bento 主题） | 血染钟楼剧本与扮演说书人 |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/home.png" width="240" alt="智能体首页" /> | <img src="docs/screenshots/games_hub.png" width="240" alt="桌游聚合卡片" /> | <img src="docs/screenshots/werewolf_table.png" width="240" alt="狼人杀牌桌" /> |
+| <img src="docs/screenshots/home.png" width="240" alt="智能体首页" /> | <img src="docs/screenshots/games_hub.png" width="240" alt="桌游聚合卡片" /> | <img src="docs/screenshots/clocktower_setup.png" width="240" alt="血染钟楼剧本与扮演说书人" /> |
+
+| 血染钟楼魔典底牌复盘（梦陨春宵） | 血染钟楼私聊密室与逐日全录 | 狼人杀牌桌（12 人白狼王骑士局） |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/clocktower_review.png" width="240" alt="血染钟楼魔典复盘" /> | <img src="docs/screenshots/clocktower_whisper.png" width="240" alt="血染钟楼私聊密室" /> | <img src="docs/screenshots/werewolf_table.png" width="240" alt="狼人杀牌桌" /> |
 
 | 狼人杀战报与风向卡复盘 | 谁是卧底对局复盘 |
 | :---: | :---: |
