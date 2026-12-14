@@ -8,7 +8,7 @@
 
 集多厂商大模型聚合对话、多 AI 串行讨论聊天室、云端多音色朗读与纯客户端规则引擎驱动的 **AI 狼人杀** / **AI 谁是卧底** / **AI 血染钟楼** 于一体。
 
-[![Release](https://img.shields.io/badge/Release-v0.1.0-0891B2?style=flat-square&logo=github)](https://github.com/yetote/RoundTable-AI/releases/tag/v0.1.0)
+[![Release](https://img.shields.io/badge/Release-v0.2.1-0891B2?style=flat-square&logo=github)](https://github.com/yetote/RoundTable-AI/releases/tag/v0.2.1)
 [![Android](https://img.shields.io/badge/Android-7.0%2B%20(API%2024--36)-3DDC84?style=flat-square&logo=android&logoColor=white)](app/build.gradle.kts)
 [![Tech](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](app/build.gradle.kts)
 [![License](https://img.shields.io/badge/License-Apache%202.0-DB2777?style=flat-square)](LICENSE)
@@ -29,7 +29,7 @@
 ---
 
 > [!TIP]
-> **最新版本 `v0.1.0`（`versionCode = 125`）** 已在 [GitHub Releases](https://github.com/yetote/RoundTable-AI/releases/tag/v0.1.0) 提供已签名 `app-release.apk` 直接下载安装。所有模型与语音 Key 均由用户在应用内自行配置并加密存储在本地，仓库与安装包内**不内置任何密钥**，且已移除 `RECORD_AUDIO` 权限（仅保留基础网络权限 `INTERNET`）。
+> **最新版本 `v0.2.1`（`versionCode = 126`）** 已在 [GitHub Releases](https://github.com/yetote/RoundTable-AI/releases/tag/v0.2.1) 提供已签名 `app-release.apk` 直接下载安装。所有模型与语音 Key 均由用户在应用内自行配置并加密存储在本地，仓库与安装包内**不内置任何密钥**，且已移除 `RECORD_AUDIO` 权限（仅保留基础网络权限 `INTERNET`）。
 
 ---
 
@@ -190,9 +190,9 @@ flowchart LR
 
 独立社交推理引擎与牌桌模块（`feature:clocktower` + `ui:clocktower`），基于纯客户端状态机推进夜醒、说书人结算、私聊与广场公投：
 
-- **四大剧本**：内置 **暗流涌动（Trouble Brewing）**、**黯月初升（Bad Moon Rising）**、**梦陨春宵（Sects & Violets）** 以及精选混编 **群星混典（All-Stars Mix）**。
-- **多样游玩视角**：支持**人类玩家参战**、**纯 AI 观战**与**玩家扮演说书人**（自主发牌/调整魔典与裁定信息），并支持实时落库与中途中断续玩、局内热换人。
-- **贴近面杀的昼夜机制**：首夜/他夜信息与技能并发结算、白天自由多轮私聊（含 2 人单聊与双方同意邀约第 3 人小聚）、广场点名接麦发言、猎手开枪、顺时针处决投票与魔典复盘。
+- **四大剧本（72 名角色）**：内置 **暗流涌动（Trouble Brewing）**、**黯月初升（Bad Moon Rising）**、**梦陨春宵（Sects & Violets）** 以及精选混编 **群星混典（All-Stars Mix）**，支持醉酒/中毒/涡流/双子/疯狂等复杂机制判定。
+- **多样游玩与说书人模式**：支持**人类玩家参战**、**纯 AI 观战**与**玩家扮演说书人**（自主发牌、夜间信息审核修改、白天随时插话公告及当场处决违规玩家），并支持实时落库、中断续玩及历史局好友删除后换人继续。
+- **贴近面杀的昼夜与复盘链路**：首夜/他夜并发夜醒、多轮 2/3 人私聊密室（分窗展示与离场自动关闭）、广场接麦发言与顺时针票台、魔典全图鉴/账本双标签页，以及 `.ctwg` 对局文件导入导出与 Markdown 复盘分享。
 
 > [!NOTE]
 > **《血染钟楼》版权与归属声明**：《血染钟楼》（英文原名 *Blood on the Clocktower*，中国大陆官方中文版译名《染·钟楼谜团》）由 **Steven Medway** 设计，版权及商标权归海外版权方 **The Pandemonium Institute（TPI）** 所有；中国大陆地区官方中文正版由 **集石桌游（Gstone）** 与 **The Pandemonium Institute** 联合出品发行。本项目为爱好者制作的开源、非商业 AI 对局练习与技术演示实现，与上述版权方及出版商无官方隶属或授权关系，仓库内不包含任何官方原版美术资产。
@@ -357,6 +357,7 @@ flowchart LR
   - `aifriend.db`（`version = 11`）：`friends` / `friend_messages` / `rooms` / `room_members` / `room_messages` / `profile`（支持全量 `v1 -> v11` 迁移）。
   - `werewolf.db`（`version = 2`）：整局 JSON 快照（`WerewolfSnapshot v27`）。
   - `undercover.db`（`version = 1`）：谁是卧底对局快照与历史记录。
+  - `clocktower.db`（`version = 1`）：血染钟楼对局快照、历史复盘与中断续玩记录。
   - **DataStore**：仅保存加密后的厂商 Key、TTS 凭证、狼人杀节奏偏好与自定义提示词。
 
 </details>
@@ -471,7 +472,7 @@ flowchart TB
 ./gradlew :app:assembleDebug
 ./gradlew :app:assembleRelease
 
-# 运行全量单元测试（共 168 个测试套件、1314 条用例）
+# 运行全量单元测试（共 182 个测试套件、1462 条用例）
 ./gradlew testDebugUnitTest
 ```
 
